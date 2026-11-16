@@ -4,6 +4,12 @@
 
 A modern, full-stack e-commerce marketplace and academic learning platform. Built with **FastAPI**, **React 19**, **Vite**, **Tailwind CSS**, and **SSLCommerz / DBBL NexusPay Payment Gateways**.
 
+[![Live Demo](https://img.shields.io/badge/Live%20Store-ezopy--mart.vercel.app-10b981?style=for-the-badge&logo=vercel)](https://ezopy-mart.vercel.app/)
+[![Portfolio Case Study](https://img.shields.io/badge/Author%20Case%20Study-shahabdulmazidezan.me-6366f1?style=for-the-badge&logo=safari)](https://www.shahabdulmazidezan.me/)
+[![GitHub Repo](https://img.shields.io/badge/GitHub-Repository-181717?style=for-the-badge&logo=github)](https://github.com/Shah-Abdul-Mazid/E-Commerce)
+
+![EZOPY MART TECH Storefront & Academic Hub](./Homepage.png)
+
 ---
 
 ## 🌟 Recent Major Updates
@@ -306,6 +312,15 @@ docker compose up --build
 ```
 - **Frontend Store**: [http://localhost:5174](http://localhost:5174)
 - **Backend API & Swagger Docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
+
+---
+
+## 👨‍💻 Author & Technical Portfolio
+
+- **Curated & Developed by**: **Shah Abdul Mazid**
+- **Interactive Portfolio & Architecture Case Study**: [www.shahabdulmazidezan.me](https://www.shahabdulmazidezan.me/)
+- **GitHub Profile**: [@Shah-Abdul-Mazid](https://github.com/Shah-Abdul-Mazid)
+- **Live Deployed Store**: [ezopy-mart.vercel.app](https://ezopy-mart.vercel.app/)
 
 ---
 
