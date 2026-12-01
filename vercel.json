@@ -22,6 +22,12 @@
   },
   "rewrites": [
     {
+      "source": "/sitemap.xml",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
       "source": "/api/(.*)",
       "destination": {
         "service": "backend"

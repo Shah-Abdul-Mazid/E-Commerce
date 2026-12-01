@@ -1,12 +1,14 @@
+import html
 import os
+import re
 import sys
 import uuid
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request, HTTPException, Query
-from fastapi.responses import RedirectResponse, JSONResponse
+from fastapi.responses import RedirectResponse, JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -766,6 +768,339 @@ async def list_orders():
     List all in-memory recorded transactions.
     """
     return {"orders": list(orders_db.values())}
+
+
+SITEMAP_SITE_URL = "https://ezopy-mart.vercel.app"
+_CRAWLER_UA_RE = re.compile(r"bot|crawler|spider|slurp|bingpreview|google", re.IGNORECASE)
+_SITEMAP_CACHE_HEADERS = {
+    "Cache-Control": "public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400",
+    "Vary": "Accept",
+}
+
+
+def _get_public_sitemap_routes() -> list[dict[str, Any]]:
+    build_timestamp = (
+        os.getenv("VITE_BUILD_TIMESTAMP")
+        or os.getenv("NEXT_PUBLIC_BUILD_TIMESTAMP")
+        or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    )
+    routes = [
+        {
+            "path": "/",
+            "lastmod": build_timestamp,
+            "changefreq": "weekly",
+            "priority": "1.0",
+            "images": [
+                {
+                    "loc": f"{SITEMAP_SITE_URL}/ezopy.png",
+                    "title": "EZOPY MART TECH - AI Tools Marketplace & B.Sc. CSE Academic Hub",
+                    "caption": (
+                        "Premium AI subscriptions, 4-year B.Sc. CSE academic curriculum resources, "
+                        "and SSLCommerz / DBBL NexusPay billing portal."
+                    ),
+                }
+            ],
+        }
+    ]
+    return [
+        entry
+        for entry in routes
+        if not entry["path"].startswith(("/dashboard", "/api", "/edge-api"))
+    ]
+
+
+def _build_sitemap_xml(routes: list[dict[str, Any]]) -> str:
+    has_images = any(route.get("images") for route in routes)
+    namespaces = (
+        'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
+        'xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"'
+        if has_images
+        else 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"'
+    )
+    header_lines = "\n".join(
+        f"<!-- {re.sub(r'--+', '-', line)} -->"
+        for line in [
+            "=========================================================================",
+            "EZOPY MART TECH - Dynamic XML Sitemap",
+            f"Public Canonical URLs: {len(routes)} | Standard: sitemaps.org 0.9",
+            "Engineer  : Shah Abdul Mazid (AI & ML Engineer)",
+            "Portfolio : https://shahabdulmazidezan.me",
+            "GitHub    : https://github.com/Shah-Abdul-Mazid",
+            "LinkedIn  : https://linkedin.com/in/shahabdulmazid",
+            "=========================================================================",
+        ]
+    )
+
+    url_nodes: list[str] = []
+    for route in routes:
+        normalized_path = "" if route["path"] == "/" else route["path"].rstrip("/")
+        loc = f"{SITEMAP_SITE_URL}{normalized_path}"
+        image_blocks: list[str] = []
+        for img in route.get("images", []):
+            title_tag = (
+                f"\n      <image:title>{html.escape(img['title'], quote=True)}</image:title>"
+                if img.get("title")
+                else ""
+            )
+            caption_tag = (
+                f"\n      <image:caption>{html.escape(img['caption'], quote=True)}</image:caption>"
+                if img.get("caption")
+                else ""
+            )
+            image_blocks.append(
+                "\n".join(
+                    [
+                        "    <image:image>",
+                        f"      <image:loc>{html.escape(img['loc'], quote=True)}</image:loc>{title_tag}{caption_tag}",
+                        "    </image:image>",
+                    ]
+                )
+            )
+        url_parts = [
+            "  <url>",
+            f"    <loc>{html.escape(loc, quote=True)}</loc>",
+            f"    <lastmod>{html.escape(route['lastmod'], quote=True)}</lastmod>",
+            f"    <changefreq>{route['changefreq']}</changefreq>",
+            f"    <priority>{route['priority']}</priority>",
+        ]
+        if image_blocks:
+            url_parts.append("\n".join(image_blocks))
+        url_parts.append("  </url>")
+        url_nodes.append("\n".join(url_parts))
+
+    return "\n".join(
+        [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            header_lines,
+            f"<urlset {namespaces}>",
+            *url_nodes,
+            "</urlset>",
+            "",
+        ]
+    )
+
+
+def _build_sitemap_html(routes: list[dict[str, Any]]) -> str:
+    rows = "".join(
+        f"""
+        <tr>
+          <td><a class="url-link" href="{html.escape(SITEMAP_SITE_URL + ('' if r['path'] == '/' else r['path'].rstrip('/')), quote=True)}">{html.escape(SITEMAP_SITE_URL + ('' if r['path'] == '/' else r['path'].rstrip('/')), quote=True)}</a></td>
+          <td><span class="priority-pill">{html.escape(r['priority'], quote=True)}</span></td>
+          <td class="freq-text">{html.escape(r['changefreq'], quote=True)}</td>
+          <td>{html.escape(r['lastmod'], quote=True)}</td>
+        </tr>"""
+        for r in routes
+    )
+    url_count_label = (
+        "1 Canonical Public URL" if len(routes) == 1 else f"{len(routes)} Canonical Public URLs"
+    )
+    return f"""<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>XML Sitemap - EZOPY MART TECH</title>
+    <style>
+      :root {{ color-scheme: dark; }}
+      * {{ box-sizing: border-box; }}
+      body {{
+        margin: 0;
+        padding: 32px 20px 48px;
+        background: #08090d;
+        color: #e2e8f0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+        line-height: 1.5;
+      }}
+      .container {{ max-width: 980px; margin: 0 auto; }}
+      .header-card {{
+        background: #101218;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 12px;
+        padding: 24px 28px;
+        margin-bottom: 24px;
+        box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
+      }}
+      .badge-row {{
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 12px;
+      }}
+      .badge {{
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 600;
+        background: rgba(56, 189, 248, 0.12);
+        color: #7dd3fc;
+        border: 1px solid rgba(56, 189, 248, 0.25);
+      }}
+      .count-badge {{
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 600;
+        background: rgba(16, 185, 129, 0.12);
+        color: #6ee7b7;
+        border: 1px solid rgba(16, 185, 129, 0.25);
+      }}
+      h1 {{ margin: 0 0 6px; font-size: 24px; font-weight: 600; color: #ffffff; }}
+      .subtitle {{ margin: 0 0 18px; font-size: 14px; color: #94a3b8; }}
+      .credits {{
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 18px;
+        padding-top: 14px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        font-size: 13px;
+        color: #cbd5e1;
+      }}
+      .credits strong {{ color: #ffffff; }}
+      .credit-links {{ display: flex; flex-wrap: wrap; gap: 10px; }}
+      .pill-link {{
+        display: inline-block;
+        padding: 5px 12px;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        color: #38bdf8;
+        text-decoration: none;
+        font-size: 12px;
+        font-weight: 500;
+      }}
+      .pill-link:hover {{
+        background: rgba(56, 189, 248, 0.14);
+        border-color: rgba(56, 189, 248, 0.4);
+      }}
+      .table-card {{
+        background: #101218;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 12px;
+        overflow-x: auto;
+      }}
+      table {{ width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }}
+      thead th {{
+        padding: 13px 18px;
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #94a3b8;
+        background: rgba(255, 255, 255, 0.03);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }}
+      tbody td {{
+        padding: 14px 18px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        color: #cbd5e1;
+      }}
+      tbody tr:last-child td {{ border-bottom: none; }}
+      tbody tr:hover {{ background: rgba(255, 255, 255, 0.025); }}
+      .url-link {{
+        color: #7dd3fc;
+        text-decoration: none;
+        font-weight: 500;
+        word-break: break-all;
+      }}
+      .url-link:hover {{ text-decoration: underline; color: #bae6fd; }}
+      .priority-pill {{
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        background: rgba(14, 165, 233, 0.14);
+        color: #7dd3fc;
+      }}
+      .freq-text {{ text-transform: capitalize; color: #94a3b8; }}
+      .footer {{
+        margin-top: 16px;
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        font-size: 12px;
+        color: #64748b;
+      }}
+      .footer a {{ color: #38bdf8; text-decoration: none; }}
+      .footer a:hover {{ text-decoration: underline; }}
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="header-card">
+        <div class="badge-row">
+          <span class="badge">Sitemaps 0.9 Standard</span>
+          <span class="count-badge">{url_count_label}</span>
+        </div>
+        <h1>EZOPY MART TECH - XML Sitemap</h1>
+        <p class="subtitle">
+          Public crawler index for
+          <a class="url-link" href="{SITEMAP_SITE_URL}" target="_blank" rel="noopener noreferrer">
+            ezopy-mart.vercel.app
+          </a>.
+          Private dashboard and internal API endpoints are excluded.
+        </p>
+        <div class="credits">
+          <span>Engineered by <strong>Shah Abdul Mazid</strong> (AI &amp; ML Engineer)</span>
+          <div class="credit-links">
+            <a class="pill-link" href="https://shahabdulmazidezan.me" target="_blank" rel="noopener noreferrer">Portfolio</a>
+            <a class="pill-link" href="https://github.com/Shah-Abdul-Mazid" target="_blank" rel="noopener noreferrer">GitHub</a>
+            <a class="pill-link" href="https://linkedin.com/in/shahabdulmazid" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+            <a class="pill-link" href="/sitemap.xml?format=xml">Raw XML</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="table-card">
+        <table>
+          <thead>
+            <tr>
+              <th>URL</th>
+              <th>Priority</th>
+              <th>Change Freq</th>
+              <th>Last Modified</th>
+            </tr>
+          </thead>
+          <tbody>{rows}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="footer">
+        <span>Generated for <a href="{SITEMAP_SITE_URL}">EZOPY MART TECH</a></span>
+        <span>Search crawlers automatically receive <code>application/xml</code></span>
+      </div>
+    </div>
+  </body>
+</html>"""
+
+
+@app.get("/sitemap.xml")
+async def get_sitemap(request: Request, format: Optional[str] = Query(default=None)):
+    """Serve styled HTML sitemap to browsers and raw XML to search crawlers or ?format=xml."""
+    routes = _get_public_sitemap_routes()
+    accept = request.headers.get("accept", "")
+    user_agent = request.headers.get("user-agent", "")
+    is_crawler = bool(_CRAWLER_UA_RE.search(user_agent))
+
+    if format != "xml" and not is_crawler and "text/html" in accept:
+        return Response(
+            content=_build_sitemap_html(routes),
+            media_type="text/html; charset=utf-8",
+            headers=_SITEMAP_CACHE_HEADERS,
+        )
+
+    return Response(
+        content=_build_sitemap_xml(routes),
+        media_type="application/xml; charset=utf-8",
+        headers=_SITEMAP_CACHE_HEADERS,
+    )
 
 
 if __name__ == "__main__":
