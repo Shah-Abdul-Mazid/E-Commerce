@@ -39,7 +39,12 @@ import { CheckoutModal } from './components/CheckoutModal'
 import { AuthModal } from './components/AuthModal'
 import { DashboardView } from './components/DashboardView'
 import { translations, LANGUAGES, type Language } from './translations'
+import { PROJECT_NAME } from './config/env'
 import ezopyLogo from './assets/ezopy.png'
+
+const PROJECT_NAME_PARTS = PROJECT_NAME.trim().split(/\s+/).filter(Boolean)
+const PROJECT_NAME_FIRST = PROJECT_NAME_PARTS[0] || ''
+const PROJECT_NAME_REST = PROJECT_NAME_PARTS.slice(1).join(' ')
 
 export type ThemeMode = 'light' | 'night' | 'auto'
 
@@ -1076,11 +1081,11 @@ export default function App() {
   const [generatorAmount, setGeneratorAmount] = useState('599')
   const [generatorMode, setGeneratorMode] = useState<'FUND_TRANSFER' | 'BILL_PAYMENT'>('BILL_PAYMENT')
   const [generatorStudentId, setGeneratorStudentId] = useState('2022-1-60-019')
-  const [generatorBiller, setGeneratorBiller] = useState('EZOPY MART TECH')
+  const [generatorBiller, setGeneratorBiller] = useState(PROJECT_NAME)
 
   // Load backend products, token user, and check SSLCommerz return query params
   useEffect(() => {
-    document.title = 'EZOPY MART TECH'
+    document.title = PROJECT_NAME
     fetchProducts()
     if (token) {
       fetchCurrentUser(token)
@@ -1102,13 +1107,13 @@ export default function App() {
           id: tran_id,
           transaction_id: tran_id,
           memo_type: 'BILL_PAYMENT',
-          receiver_name: 'EZOPY MART TECH',
+          receiver_name: PROJECT_NAME,
           receiver_bank: 'Dutch-Bangla Bank PLC',
           receiver_account: '107.110.198425',
           sender_card_type: card_type || 'VISA / MASTER / MFS',
           sender_card_number: 'SSL-GATEWAY-CARD',
           nexus_pay_id: val_id ? `VAL-${val_id.slice(-6)}` : 'SSL-VERIFIED',
-          biller_name: 'EZOPY MART TECH',
+          biller_name: PROJECT_NAME,
           biller_code: '8810',
           student_id: '2022-1-60-019',
           fee_bdt: 0.0,
@@ -1315,7 +1320,7 @@ export default function App() {
           product_name: `${cart.length} Course(s) (${primaryItem.title} & more)`,
           product_category: 'B.Sc. CSE Courses & Academic Subscriptions',
           customer: {
-            name: user.full_name || 'EZOPY MART TECH Customer',
+            name: user.full_name || `${PROJECT_NAME} Customer`,
             email: user.email || 'customer@ezopymart.tech',
             phone: user.phone_number || '01700000000',
             address: 'Dhaka, Bangladesh',
@@ -1642,12 +1647,15 @@ export default function App() {
             className="flex items-center gap-3 cursor-pointer group flex-shrink-0"
           >
             <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700 shadow-md p-1.5 flex items-center justify-center group-hover:scale-105 transition-transform duration-200 overflow-hidden flex-shrink-0">
-              <img src={ezopyLogo} alt="EZOPY MART TECH" className="w-full h-full object-contain" />
+              <img src={ezopyLogo} alt={PROJECT_NAME} className="w-full h-full object-contain" />
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
                 <span className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white flex items-center uppercase">
-                  EZOPY <span className="text-emerald-600 dark:text-emerald-400 ml-2 font-black">MART TECH</span>
+                  {PROJECT_NAME_FIRST}
+                  {PROJECT_NAME_REST && (
+                    <span className="text-emerald-600 dark:text-emerald-400 ml-2 font-black">{PROJECT_NAME_REST}</span>
+                  )}
                 </span>
                 <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950/80 text-[#003d29] dark:text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
                   {t.nav.academicHub}
@@ -2645,15 +2653,15 @@ export default function App() {
             <div className="space-y-3">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 p-1 flex items-center justify-center shadow-lg overflow-hidden flex-shrink-0">
-                  <img src={ezopyLogo} alt="EZOPY MART TECH" className="w-full h-full object-contain" />
+                  <img src={ezopyLogo} alt={PROJECT_NAME} className="w-full h-full object-contain" />
                 </div>
                 <div>
-                  <span className="text-white font-black text-sm block uppercase tracking-wide">EZOPY MART TECH</span>
+                  <span className="text-white font-black text-sm block uppercase tracking-wide">{PROJECT_NAME}</span>
                   <span className="text-[10px] text-purple-400 font-semibold block">Academic &amp; AI Cloud Hub</span>
                 </div>
               </div>
               <p className="text-xs text-slate-400 leading-relaxed">
-                EZOPY MART TECH provides premium AI and learning tools at the most affordable prices in Bangladesh.
+                {PROJECT_NAME} provides premium AI and learning tools at the most affordable prices in Bangladesh.
               </p>
               <div className="inline-block px-3 py-1.5 rounded-lg bg-purple-950/40 border border-purple-500/30 text-[11px] text-purple-300">
                 ❤️ <span className="font-semibold text-white">Dedicated to Jannat Farhana Popy</span> • Curated by Shah Abdul Mazid
@@ -2828,7 +2836,7 @@ export default function App() {
           {/* Bottom Bar - Immediate place, 0-axis most left aligned, no gaps, DBBL removed */}
           <div className="mt-5 pt-3 border-t border-slate-800/80 text-left">
             <p className="text-[11px] text-slate-500">
-              © 2026 <span className="text-slate-300 font-semibold">EZOPY MART TECH</span>. Developed by <span className="text-purple-300 font-medium">Shah Abdul Mazid</span>. All rights reserved.
+              © 2026 <span className="text-slate-300 font-semibold">{PROJECT_NAME}</span>. Developed by <span className="text-purple-300 font-medium">Shah Abdul Mazid</span>. All rights reserved.
             </p>
           </div>
         </div>
@@ -2836,7 +2844,7 @@ export default function App() {
 
       {/* Floating WhatsApp Quick Contact Button (SoftMart IT Style) */}
       <a
-        href="https://wa.me/8801531329222?text=Hello%20EZOPY%20MART%20TECH%2C%20I%20need%20assistance"
+        href={`https://wa.me/8801531329222?text=${encodeURIComponent(`Hello ${PROJECT_NAME}, I need assistance`)}`}
         target="_blank"
         rel="noopener noreferrer"
         className="fixed bottom-6 right-6 z-40 w-14 h-14 bg-[#25D366] hover:bg-[#20ba59] text-white rounded-full shadow-2xl flex items-center justify-center transition-all hover:scale-110 active:scale-95 group cursor-pointer"
@@ -2873,7 +2881,7 @@ export default function App() {
               {activeLegalModal === 'privacy' && (
                 <>
                   <p>
-                    At <span className="text-white font-bold">EZOPY MART TECH</span>, we take the confidentiality and privacy of our students and customers seriously.
+                    At <span className="text-white font-bold">{PROJECT_NAME}</span>, we take the confidentiality and privacy of our students and customers seriously.
                   </p>
                   <p>
                     • We only collect essential information (Name, Email, Mobile number) strictly to provision access tokens, deliver course materials, and send payment confirmations.

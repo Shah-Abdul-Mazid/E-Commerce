@@ -15,6 +15,10 @@ from pydantic import BaseModel, Field
 # Ensure backend directory is in sys.path for Vercel serverless runtime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from urllib.parse import urlparse
+from app.core.config import settings as app_settings
+from app.main import ensure_db_initialized
+
 try:
     from sslcommerz_lib import SSLCOMMERZ
 except ImportError:
@@ -77,7 +81,7 @@ def _resolve_origin(request: Request, configured_url: str) -> str:
 orders_db: Dict[str, Dict[str, Any]] = {}
 
 app = FastAPI(
-    title="EZOPY MART TECH",
+    title=app_settings.PROJECT_NAME,
     description="Full-stack AI Tools Marketplace & SSLCommerz / NexusPay Gateway (MongoDB Atlas)",
     version="2.0.0"
 )
@@ -123,13 +127,11 @@ async def _generic_exc_handler(request: Request, exc: Exception):
         content={"detail": "Internal server error. Please try again."},
     )
 
-# Import and mount EZOPY MART TECH routers & MongoDB Atlas seeding
+# Import and mount routers & MongoDB Atlas seeding
 from app.api.v1.auth import router as auth_router
 from app.api.v1.products import router as products_router
 from app.api.v1.checkout import router as checkout_router
 from app.api.v1.memos import router as memos_router
-from app.core.config import settings as app_settings
-from app.main import ensure_db_initialized
 
 app.include_router(auth_router, prefix=app_settings.API_V1_STR)
 app.include_router(products_router, prefix=app_settings.API_V1_STR)
@@ -260,7 +262,7 @@ async def _fulfill_ssl_order(payload: dict, val_id: str, tran_id: str, amount_va
                     "id": str(uuid.uuid4()),
                     "transaction_id": trx_uuid,
                     "memo_type": "BILL_PAYMENT",
-                    "receiver_name": "EZOPY MART TECH",
+                    "receiver_name": app_settings.DBBL_RECEIVER_NAME,
                     "receiver_bank": "Dutch-Bangla Bank PLC",
                     "receiver_account": "107.110.198425",
                     "sender_card_type": card_type,
@@ -284,7 +286,7 @@ async def _fulfill_ssl_order(payload: dict, val_id: str, tran_id: str, amount_va
             existing_sub = await db["subscriptions"].find_one(sub_filter)
             creds = (
                 f"Product: {product_title}\n"
-                f"Provider: EZOPY MART TECH\n"
+                f"Provider: {app_settings.PROJECT_NAME}\n"
                 f"License Token: EZ-VIP-{uuid.uuid4().hex[:10].upper()}\n"
                 f"Authorized User: {customer_email}\n"
                 f"Access Status: ACTIVE • Direct Cloud & Extension Sync"
@@ -770,7 +772,20 @@ async def list_orders():
     return {"orders": list(orders_db.values())}
 
 
-SITEMAP_SITE_URL = "https://ezopy-mart.vercel.app"
+def _get_sitemap_site_url() -> str:
+    return (
+        app_settings.PROJECT_URL
+        or os.getenv("FRONTEND_URL", "").strip().rstrip("/")
+    )
+
+
+def _get_sitemap_host(site_url: str) -> str:
+    if not site_url:
+        return ""
+    parsed = urlparse(site_url)
+    return parsed.netloc or site_url
+
+
 _CRAWLER_UA_RE = re.compile(r"bot|crawler|spider|slurp|bingpreview|google", re.IGNORECASE)
 _SITEMAP_CACHE_HEADERS = {
     "Cache-Control": "public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400",
@@ -779,6 +794,8 @@ _SITEMAP_CACHE_HEADERS = {
 
 
 def _get_public_sitemap_routes() -> list[dict[str, Any]]:
+    site_url = _get_sitemap_site_url()
+    project_name = app_settings.PROJECT_NAME
     build_timestamp = (
         os.getenv("VITE_BUILD_TIMESTAMP")
         or os.getenv("NEXT_PUBLIC_BUILD_TIMESTAMP")
@@ -792,8 +809,8 @@ def _get_public_sitemap_routes() -> list[dict[str, Any]]:
             "priority": "1.0",
             "images": [
                 {
-                    "loc": f"{SITEMAP_SITE_URL}/ezopy.png",
-                    "title": "EZOPY MART TECH - AI Tools Marketplace & B.Sc. CSE Academic Hub",
+                    "loc": f"{site_url}/ezopy.png",
+                    "title": f"{project_name} - AI Tools Marketplace & B.Sc. CSE Academic Hub",
                     "caption": (
                         "Premium AI subscriptions, 4-year B.Sc. CSE academic curriculum resources, "
                         "and SSLCommerz / DBBL NexusPay billing portal."
@@ -810,6 +827,8 @@ def _get_public_sitemap_routes() -> list[dict[str, Any]]:
 
 
 def _build_sitemap_xml(routes: list[dict[str, Any]]) -> str:
+    site_url = _get_sitemap_site_url()
+    project_name = app_settings.PROJECT_NAME
     has_images = any(route.get("images") for route in routes)
     namespaces = (
         'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
@@ -821,7 +840,7 @@ def _build_sitemap_xml(routes: list[dict[str, Any]]) -> str:
         f"<!-- {re.sub(r'--+', '-', line)} -->"
         for line in [
             "=========================================================================",
-            "EZOPY MART TECH - Dynamic XML Sitemap",
+            f"{project_name} - Dynamic XML Sitemap",
             f"Public Canonical URLs: {len(routes)} | Standard: sitemaps.org 0.9",
             "Engineer  : Shah Abdul Mazid (AI & ML Engineer)",
             "Portfolio : https://shahabdulmazidezan.me",
@@ -834,7 +853,7 @@ def _build_sitemap_xml(routes: list[dict[str, Any]]) -> str:
     url_nodes: list[str] = []
     for route in routes:
         normalized_path = "" if route["path"] == "/" else route["path"].rstrip("/")
-        loc = f"{SITEMAP_SITE_URL}{normalized_path}"
+        loc = f"{site_url}{normalized_path}"
         image_blocks: list[str] = []
         for img in route.get("images", []):
             title_tag = (
@@ -881,10 +900,14 @@ def _build_sitemap_xml(routes: list[dict[str, Any]]) -> str:
 
 
 def _build_sitemap_html(routes: list[dict[str, Any]]) -> str:
+    site_url = _get_sitemap_site_url()
+    safe_site_url = html.escape(site_url, quote=True)
+    safe_project_name = html.escape(app_settings.PROJECT_NAME, quote=True)
+    safe_host = html.escape(_get_sitemap_host(site_url), quote=True)
     rows = "".join(
         f"""
         <tr>
-          <td><a class="url-link" href="{html.escape(SITEMAP_SITE_URL + ('' if r['path'] == '/' else r['path'].rstrip('/')), quote=True)}">{html.escape(SITEMAP_SITE_URL + ('' if r['path'] == '/' else r['path'].rstrip('/')), quote=True)}</a></td>
+          <td><a class="url-link" href="{html.escape(site_url + ('' if r['path'] == '/' else r['path'].rstrip('/')), quote=True)}">{html.escape(site_url + ('' if r['path'] == '/' else r['path'].rstrip('/')), quote=True)}</a></td>
           <td><span class="priority-pill">{html.escape(r['priority'], quote=True)}</span></td>
           <td class="freq-text">{html.escape(r['changefreq'], quote=True)}</td>
           <td>{html.escape(r['lastmod'], quote=True)}</td>
@@ -899,7 +922,7 @@ def _build_sitemap_html(routes: list[dict[str, Any]]) -> str:
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>XML Sitemap - EZOPY MART TECH</title>
+    <title>XML Sitemap - {safe_project_name}</title>
     <style>
       :root {{ color-scheme: dark; }}
       * {{ box-sizing: border-box; }}
@@ -1038,11 +1061,11 @@ def _build_sitemap_html(routes: list[dict[str, Any]]) -> str:
           <span class="badge">Sitemaps 0.9 Standard</span>
           <span class="count-badge">{url_count_label}</span>
         </div>
-        <h1>EZOPY MART TECH - XML Sitemap</h1>
+        <h1>{safe_project_name} - XML Sitemap</h1>
         <p class="subtitle">
           Public crawler index for
-          <a class="url-link" href="{SITEMAP_SITE_URL}" target="_blank" rel="noopener noreferrer">
-            ezopy-mart.vercel.app
+          <a class="url-link" href="{safe_site_url}" target="_blank" rel="noopener noreferrer">
+            {safe_host}
           </a>.
           Private dashboard and internal API endpoints are excluded.
         </p>
@@ -1073,7 +1096,7 @@ def _build_sitemap_html(routes: list[dict[str, Any]]) -> str:
       </div>
 
       <div class="footer">
-        <span>Generated for <a href="{SITEMAP_SITE_URL}">EZOPY MART TECH</a></span>
+        <span>Generated for <a href="{safe_site_url}">{safe_project_name}</a></span>
         <span>Search crawlers automatically receive <code>application/xml</code></span>
       </div>
     </div>

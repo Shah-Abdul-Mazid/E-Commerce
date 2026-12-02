@@ -1,4 +1,27 @@
-export const SITE_URL = "https://ezopy-mart.vercel.app";
+function getProcessEnv(): Record<string, string | undefined> | undefined {
+  return (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+}
+
+function getDefaultSiteUrl(): string {
+  const env = getProcessEnv();
+  const raw = env?.PROJECT_URL || env?.VITE_PROJECT_URL || "";
+  return raw.trim().replace(/\/+$/, "");
+}
+
+function getDefaultProjectName(): string {
+  const env = getProcessEnv();
+  const raw = env?.PROJECT_NAME || env?.VITE_PROJECT_NAME || "";
+  return raw.trim();
+}
+
+function getDisplayHost(siteUrl: string): string {
+  if (!siteUrl) return "";
+  try {
+    return new URL(siteUrl).host;
+  } catch {
+    return siteUrl.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+  }
+}
 
 export type SitemapImage = {
   loc: string;
@@ -30,8 +53,14 @@ function sanitizeComment(comment: string): string {
   return comment.replace(/--+/g, "-");
 }
 
-export function getPublicRoutes(buildTimestamp?: string): PublicRouteEntry[] {
+export function getPublicRoutes(
+  buildTimestamp?: string,
+  siteUrl: string = getDefaultSiteUrl(),
+  projectName: string = getDefaultProjectName(),
+): PublicRouteEntry[] {
   const timestamp = buildTimestamp || new Date().toISOString();
+  const cleanSiteUrl = siteUrl.trim().replace(/\/+$/, "");
+  const titlePrefix = projectName.trim();
 
   // Publicly accessible canonical routes only; private dashboard and internal APIs are excluded.
   const routes: PublicRouteEntry[] = [
@@ -42,8 +71,8 @@ export function getPublicRoutes(buildTimestamp?: string): PublicRouteEntry[] {
       priority: "1.0",
       images: [
         {
-          loc: `${SITE_URL}/ezopy.png`,
-          title: "EZOPY MART TECH - AI Tools Marketplace & B.Sc. CSE Academic Hub",
+          loc: `${cleanSiteUrl}/ezopy.png`,
+          title: `${titlePrefix} - AI Tools Marketplace & B.Sc. CSE Academic Hub`,
           caption:
             "Premium AI subscriptions, 4-year B.Sc. CSE academic curriculum resources, and SSLCommerz / DBBL NexusPay billing portal.",
         },
@@ -61,7 +90,13 @@ export function getPublicRoutes(buildTimestamp?: string): PublicRouteEntry[] {
   });
 }
 
-export function buildSitemapXml(routes: PublicRouteEntry[]): string {
+export function buildSitemapXml(
+  routes: PublicRouteEntry[],
+  siteUrl: string = getDefaultSiteUrl(),
+  projectName: string = getDefaultProjectName(),
+): string {
+  const cleanSiteUrl = siteUrl.trim().replace(/\/+$/, "");
+  const cleanProjectName = projectName.trim();
   const hasImages = routes.some((route) => route.images && route.images.length > 0);
   const namespaces = hasImages
     ? 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"'
@@ -69,7 +104,7 @@ export function buildSitemapXml(routes: PublicRouteEntry[]): string {
 
   const headerLines = [
     "=========================================================================",
-    "EZOPY MART TECH - Dynamic XML Sitemap",
+    `${cleanProjectName} - Dynamic XML Sitemap`,
     `Public Canonical URLs: ${routes.length} | Standard: sitemaps.org 0.9`,
     "Engineer  : Shah Abdul Mazid (AI & ML Engineer)",
     "Portfolio : https://shahabdulmazidezan.me",
@@ -83,7 +118,7 @@ export function buildSitemapXml(routes: PublicRouteEntry[]): string {
   const urlNodes = routes
     .map((route) => {
       const normalizedPath = route.path === "/" ? "" : route.path.replace(/\/+$/, "");
-      const loc = `${SITE_URL}${normalizedPath}`;
+      const loc = `${cleanSiteUrl}${normalizedPath}`;
 
       const imageNodes = (route.images ?? [])
         .map((img) => {
@@ -123,11 +158,20 @@ export function buildSitemapXml(routes: PublicRouteEntry[]): string {
   ].join("\n");
 }
 
-export function buildSitemapHtml(routes: PublicRouteEntry[]): string {
+export function buildSitemapHtml(
+  routes: PublicRouteEntry[],
+  siteUrl: string = getDefaultSiteUrl(),
+  projectName: string = getDefaultProjectName(),
+): string {
+  const cleanSiteUrl = siteUrl.trim().replace(/\/+$/, "");
+  const safeSiteUrl = escapeText(cleanSiteUrl);
+  const safeProjectName = escapeText(projectName.trim());
+  const safeHost = escapeText(getDisplayHost(cleanSiteUrl));
+
   const rows = routes
     .map((route) => {
       const normalizedPath = route.path === "/" ? "" : route.path.replace(/\/+$/, "");
-      const loc = `${SITE_URL}${normalizedPath}`;
+      const loc = `${cleanSiteUrl}${normalizedPath}`;
       const safeLoc = escapeText(loc);
       return `
         <tr>
@@ -147,7 +191,7 @@ export function buildSitemapHtml(routes: PublicRouteEntry[]): string {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>XML Sitemap - EZOPY MART TECH</title>
+    <title>XML Sitemap - ${safeProjectName}</title>
     <style>
       :root { color-scheme: dark; }
       * { box-sizing: border-box; }
@@ -286,11 +330,11 @@ export function buildSitemapHtml(routes: PublicRouteEntry[]): string {
           <span class="badge">Sitemaps 0.9 Standard</span>
           <span class="count-badge">${urlCountLabel}</span>
         </div>
-        <h1>EZOPY MART TECH - XML Sitemap</h1>
+        <h1>${safeProjectName} - XML Sitemap</h1>
         <p class="subtitle">
           Public crawler index for
-          <a class="url-link" href="${SITE_URL}" target="_blank" rel="noopener noreferrer">
-            ezopy-mart.vercel.app
+          <a class="url-link" href="${safeSiteUrl}" target="_blank" rel="noopener noreferrer">
+            ${safeHost}
           </a>.
           Private dashboard and internal API endpoints are excluded.
         </p>
@@ -321,7 +365,7 @@ export function buildSitemapHtml(routes: PublicRouteEntry[]): string {
       </div>
 
       <div class="footer">
-        <span>Generated for <a href="${SITE_URL}">EZOPY MART TECH</a></span>
+        <span>Generated for <a href="${safeSiteUrl}">${safeProjectName}</a></span>
         <span>Search crawlers automatically receive <code>application/xml</code></span>
       </div>
     </div>
@@ -334,15 +378,19 @@ export function renderSitemapPayload(options: {
   accept?: string;
   userAgent?: string;
   buildTimestamp?: string;
+  siteUrl?: string;
+  projectName?: string;
 }): { body: string; headers: Record<string, string> } {
-  const routes = getPublicRoutes(options.buildTimestamp);
+  const siteUrl = (options.siteUrl ?? getDefaultSiteUrl()).trim().replace(/\/+$/, "");
+  const projectName = (options.projectName ?? getDefaultProjectName()).trim();
+  const routes = getPublicRoutes(options.buildTimestamp, siteUrl, projectName);
   const accept = options.accept ?? "";
   const userAgent = options.userAgent ?? "";
   const isCrawler = /bot|crawler|spider|slurp|bingpreview|google/i.test(userAgent);
 
   if (options.format !== "xml" && !isCrawler && accept.includes("text/html")) {
     return {
-      body: buildSitemapHtml(routes),
+      body: buildSitemapHtml(routes, siteUrl, projectName),
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": CACHE_CONTROL,
@@ -352,7 +400,7 @@ export function renderSitemapPayload(options: {
   }
 
   return {
-    body: buildSitemapXml(routes),
+    body: buildSitemapXml(routes, siteUrl, projectName),
     headers: {
       "Content-Type": "application/xml; charset=utf-8",
       "Cache-Control": CACHE_CONTROL,

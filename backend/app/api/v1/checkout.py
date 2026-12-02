@@ -217,7 +217,7 @@ async def submit_checkout(
 
     creds = (
         f"Product: {product['title']}\n"
-        f"Provider: EZOPY MART TECH\n"
+        f"Provider: {settings.PROJECT_NAME}\n"
         f"License Token: EZ-VIP-{uuid.uuid4().hex[:10].upper()}\n"
         f"Authorized User: {current_user.email}\n"
         f"Access Status: ACTIVE • Direct Cloud & Extension Sync"
@@ -343,7 +343,7 @@ async def sync_ssl_order(
     # Ensure Subscription exists & is active
     creds = (
         f"Product: {prod_title}\n"
-        f"Provider: EZOPY MART TECH\n"
+        f"Provider: {settings.PROJECT_NAME}\n"
         f"License Token: EZ-VIP-{uuid.uuid4().hex[:10].upper()}\n"
         f"Authorized User: {current_user.email}\n"
         f"Access Status: ACTIVE • Direct Cloud & Extension Sync"
@@ -443,7 +443,7 @@ async def update_transaction_status(
             }
         )
         creds = payload.access_credentials or (
-            f"Provider: EZOPY MART TECH\n"
+            f"Provider: {settings.PROJECT_NAME}\n"
             f"Access Key: EZ-KEY-{uuid.uuid4().hex[:12].upper()}\n"
             f"Auto-Refreshed Cookies Included."
         )

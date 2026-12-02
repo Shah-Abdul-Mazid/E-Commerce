@@ -11,6 +11,7 @@ import {
   EyeOff,
 } from 'lucide-react'
 import type { User as UserType } from '../types'
+import { PROJECT_NAME } from '../config/env'
 
 interface Props {
   onSuccess: (token: string, user: UserType) => void
@@ -90,7 +91,7 @@ export const AuthModal: React.FC<Props> = ({ onSuccess, onClose, titlePrompt }) 
         <div className="flex items-center justify-between mb-5">
           <div>
             <h3 className="text-xl font-extrabold text-white flex items-center gap-1.5 uppercase">
-              <span>{isRegister ? 'Join EZOPY MART TECH' : 'Welcome to EZOPY MART TECH'}</span>
+              <span>{isRegister ? `Join ${PROJECT_NAME}` : `Welcome to ${PROJECT_NAME}`}</span>
             </h3>
             <p className="text-xs text-rose-300 font-medium">
               {isRegister

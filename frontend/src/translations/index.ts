@@ -1,3 +1,5 @@
+import { PROJECT_NAME } from '../config/env'
+
 export type Language = 'en' | 'bn' | 'hi' | 'de' | 'fi' | 'fr' | 'ar' | 'es'
 
 export interface LanguageOption {
@@ -276,12 +278,12 @@ export const translations: Record<Language, Translations> = {
       generateBtn: 'Generate Official Memo',
     },
     footer: {
-      title: 'EZOPY MART TECH • Academic & AI Cloud Hub',
+      title: `${PROJECT_NAME} • Academic & AI Cloud Hub`,
       dedication: 'Dedicated with affection to Jannat Farhana Popy by Shah Abdul Mazid • B.Sc. Computer Science & Engineering',
       address: 'Dhaka, Bangladesh',
       dbblAccount: 'DBBL A/C: 107.110.198425',
       support: 'Support: support@ezopymart.tech',
-      copyright: '© 2026 EZOPY MART TECH. A Mazid & Popy Initiative. All rights reserved.',
+      copyright: `© 2026 ${PROJECT_NAME}. A Mazid & Popy Initiative. All rights reserved.`,
     },
   },
 
@@ -410,12 +412,12 @@ export const translations: Record<Language, Translations> = {
       generateBtn: 'অফিসিয়াল মেমো তৈরি করুন',
     },
     footer: {
-      title: 'EZOPY MART TECH • অ্যাকাডেমিক ও এআই ক্লাউড হাব',
+      title: `${PROJECT_NAME} • অ্যাকাডেমিক ও এআই ক্লাউড হাব`,
       dedication: 'জান্নাত ফারহানা পপি-র প্রতি সস্নেহ নিবেদনে শাহ আব্দুল মাজিদ • বি.এসসি. কম্পিউটার সায়েন্স অ্যান্ড ইঞ্জিনিয়ারিং',
       address: 'ঢাকা, বাংলাদেশ',
       dbblAccount: 'ডিবিবিএল হিসাব: 107.110.198425',
       support: 'সহায়তা: support@ezopymart.tech',
-      copyright: '© ২০২৬ EZOPY MART TECH. মাজিদ ও পপি উদ্যোগ। সর্বস্বত্ব সংরক্ষিত।',
+      copyright: `© ২০২৬ ${PROJECT_NAME}. মাজিদ ও পপি উদ্যোগ। সর্বস্বত্ব সংরক্ষিত।`,
     },
   },
 
@@ -544,12 +546,12 @@ export const translations: Record<Language, Translations> = {
       generateBtn: 'आधिकारिक मेमो जनरेट करें',
     },
     footer: {
-      title: 'EZOPY MART TECH • एकेडमिक हब',
+      title: `${PROJECT_NAME} • एकेडमिक हब`,
       dedication: 'जन्नत फरहाना पोपी को सप्रेम समर्पित, शाह अब्दुल माजिद द्वारा • B.Sc. कंप्यूटर साइंस',
       address: 'ढाका, बांग्लादेश',
       dbblAccount: 'DBBL खाता: 107.110.198425',
       support: 'सहायता: support@ezopymart.tech',
-      copyright: '© 2026 EZOPY MART TECH. माजिद और पोपी पहल। सर्वाधिकार सुरक्षित।',
+      copyright: `© 2026 ${PROJECT_NAME}. माजिद और पोपी पहल। सर्वाधिकार सुरक्षित।`,
     },
   },
 
@@ -678,12 +680,12 @@ export const translations: Record<Language, Translations> = {
       generateBtn: 'Offiziellen Beleg generieren',
     },
     footer: {
-      title: 'EZOPY MART TECH • Akademie-Hub',
+      title: `${PROJECT_NAME} • Akademie-Hub`,
       dedication: 'In herzlicher Zuneigung Jannat Farhana Popy gewidmet von Shah Abdul Mazid • B.Sc. Informatik',
       address: 'Dhaka, Bangladesch',
       dbblAccount: 'DBBL Kto: 107.110.198425',
       support: 'Support: support@ezopymart.tech',
-      copyright: '© 2026 EZOPY MART TECH. Eine Mazid & Popy Initiative. Alle Rechte vorbehalten.',
+      copyright: `© 2026 ${PROJECT_NAME}. Eine Mazid & Popy Initiative. Alle Rechte vorbehalten.`,
     },
   },
 
@@ -812,12 +814,12 @@ export const translations: Record<Language, Translations> = {
       generateBtn: 'Luo virallinen kuitti',
     },
     footer: {
-      title: 'EZOPY MART TECH • Akateeminen Hub',
+      title: `${PROJECT_NAME} • Akateeminen Hub`,
       dedication: 'Lämpimällä kiintymyksellä omistettu Jannat Farhana Popylle Shah Abdul Mazidin toimesta • B.Sc. Tietotekniikka',
       address: 'Dhaka, Bangladesh',
       dbblAccount: 'DBBL-tili: 107.110.198425',
       support: 'Tuki: support@ezopymart.tech',
-      copyright: '© 2026 EZOPY MART TECH. Mazid & Popy -aloite. Kaikki oikeudet pidätetään.',
+      copyright: `© 2026 ${PROJECT_NAME}. Mazid & Popy -aloite. Kaikki oikeudet pidätetään.`,
     },
   },
 
@@ -946,12 +948,12 @@ export const translations: Record<Language, Translations> = {
       generateBtn: 'Générer le reçu officiel',
     },
     footer: {
-      title: 'EZOPY MART TECH • Pôle Académique',
+      title: `${PROJECT_NAME} • Pôle Académique`,
       dedication: 'Dédié affectueusement à Jannat Farhana Popy par Shah Abdul Mazid • Licence en Informatique',
       address: 'Dhaka, Bangladesh',
       dbblAccount: 'Compte DBBL : 107.110.198425',
       support: 'Support : support@ezopymart.tech',
-      copyright: '© 2026 EZOPY MART TECH. Initiative Mazid & Popy. Tous droits réservés.',
+      copyright: `© 2026 ${PROJECT_NAME}. Initiative Mazid & Popy. Tous droits réservés.`,
     },
   },
 
@@ -1080,12 +1082,12 @@ export const translations: Record<Language, Translations> = {
       generateBtn: 'إنشاء الإشعار الرسمي',
     },
     footer: {
-      title: 'EZOPY MART TECH • المركز الأكاديمي',
+      title: `${PROJECT_NAME} • المركز الأكاديمي`,
       dedication: 'إهداء بكل مودة إلى جنات فرحانة بوبي من شاه عبد المزيد • بكالوريوس علوم الحاسوب',
       address: 'دكا، بنغلاديش',
       dbblAccount: 'حساب DBBL: 107.110.198425',
       support: 'الدعم: support@ezopymart.tech',
-      copyright: '© 2026 EZOPY MART TECH. مبادرة مزيد وبوبي. جميع الحقوق محفوظة.',
+      copyright: `© 2026 ${PROJECT_NAME}. مبادرة مزيد وبوبي. جميع الحقوق محفوظة.`,
     },
   },
 
@@ -1214,12 +1216,12 @@ export const translations: Record<Language, Translations> = {
       generateBtn: 'Generar recibo oficial',
     },
     footer: {
-      title: 'EZOPY MART TECH • Hub Académico',
+      title: `${PROJECT_NAME} • Hub Académico`,
       dedication: 'Dedicado con afecto a Jannat Farhana Popy por Shah Abdul Mazid • B.Sc. en Computación',
       address: 'Daca, Bangladés',
       dbblAccount: 'Cuenta DBBL: 107.110.198425',
       support: 'Soporte: support@ezopymart.tech',
-      copyright: '© 2026 EZOPY MART TECH. Una iniciativa de Mazid y Popy. Todos los derechos reservados.',
+      copyright: `© 2026 ${PROJECT_NAME}. Una iniciativa de Mazid y Popy. Todos los derechos reservados.`,
     },
   },
 }

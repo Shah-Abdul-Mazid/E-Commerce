@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { ShieldCheck, AlertCircle, ExternalLink, Zap, CheckCircle2 } from 'lucide-react'
 import type { Product, PaymentMethod, MemoType, Transaction, User } from '../types'
+import { PROJECT_NAME } from '../config/env'
 
 interface Props {
   product: Product
@@ -55,7 +56,7 @@ export const CheckoutModal: React.FC<Props> = ({
     NEXUSPAY_DBBL: {
       title: 'Dutch-Bangla Bank (NexusPay / DBBL Card)',
       accountNo: '107.110.198425',
-      accountName: 'EZOPY MART TECH',
+      accountName: PROJECT_NAME,
       tag: 'Dutch-Bangla Bank PLC, Gulshan Branch',
       instruction:
         'Open your NexusPay app or DBBL ATM/NetBanking -> Transfer Money / Bill Pay -> Account: 107.110.198425 -> Copy the Transaction ID (e.g. LID02082191058 or TrxID).',
@@ -63,15 +64,15 @@ export const CheckoutModal: React.FC<Props> = ({
     BKASH: {
       title: 'bKash Merchant / Personal Payment',
       accountNo: '01711-009988',
-      accountName: 'EZOPY MART TECH',
+      accountName: PROJECT_NAME,
       tag: 'bKash Merchant Payment',
       instruction:
-        'Dial *247# or open bKash app -> Make Payment / Send Money -> To 01711-009988 -> Enter Reference: EZOPY -> Submit TrxID below.',
+        `Dial *247# or open bKash app -> Make Payment / Send Money -> To 01711-009988 -> Enter Reference: ${PROJECT_NAME} -> Submit TrxID below.`,
     },
     NAGAD: {
       title: 'Nagad Merchant Payment',
       accountNo: '01844-998877',
-      accountName: 'EZOPY MART TECH',
+      accountName: PROJECT_NAME,
       tag: 'Nagad Payment Gateway',
       instruction:
         'Open Nagad app -> Merchant Pay -> 01844-998877 -> Amount: ৳' +
@@ -81,7 +82,7 @@ export const CheckoutModal: React.FC<Props> = ({
     ROCKET: {
       title: 'DBBL Rocket Wallet Payment',
       accountNo: '01711-009988-9',
-      accountName: 'EZOPY MART TECH',
+      accountName: PROJECT_NAME,
       tag: 'DBBL Rocket Core',
       instruction:
         'Dial *322# or open Rocket app -> Merchant Pay / Bill Pay -> Biller ID: 8810 -> Amount ৳' +
@@ -114,7 +115,7 @@ export const CheckoutModal: React.FC<Props> = ({
           product_id: product.id,
           product_category: 'AI Software & Educational Tools',
           customer: {
-            name: customerName.trim() || user?.full_name || 'EZOPY Customer',
+            name: customerName.trim() || user?.full_name || `${PROJECT_NAME} Customer`,
             email: customerEmail.trim() || user?.email || '',
             phone: customerPhone.trim() || user?.phone_number || '01700000000',
             address: 'Gulshan-2, Dhaka',

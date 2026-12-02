@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Any, List, Optional  # noqa: F401, UP035
 
+from app.core.config import settings
 from app.models.entities import (
     MemoType,
     PaymentMethod,
@@ -164,12 +165,14 @@ class GenerateMemoRequest(BaseModel):
     transaction_id: str  # The bank Trx ID or DB UUID
     memo_type: MemoType = MemoType.FUND_TRANSFER
     amount_bdt: float
-    receiver_name: Optional[str] = "EZOPY MART TECH"  # noqa: UP045
+    receiver_name: Optional[str] = Field(default_factory=lambda: settings.DBBL_RECEIVER_NAME)  # noqa: UP045
     receiver_account: Optional[str] = "107.110.198425"  # noqa: UP045
     sender_card_type: Optional[str] = "NEXUS DEBIT"  # noqa: UP045
     sender_card_number: Optional[str] = "9011-XXXX-XXXX-4581"  # noqa: UP045
     nexus_pay_id: Optional[str] = "NX-882941"  # noqa: UP045
-    biller_name: Optional[str] = "EZOPY MART TECH Educational Cloud"  # noqa: UP045
+    biller_name: Optional[str] = Field(  # noqa: UP045
+        default_factory=lambda: f"{settings.PROJECT_NAME} Educational Cloud" if settings.PROJECT_NAME else "Educational Cloud"
+    )
     biller_code: Optional[str] = "EM-9021"  # noqa: UP045
     student_id: Optional[str] = "EWU-2022-1-60-019"  # noqa: UP045
     paid_from_channel: Optional[str] = "ROCKET WALLET"  # noqa: UP045

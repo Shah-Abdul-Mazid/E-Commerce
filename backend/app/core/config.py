@@ -40,7 +40,11 @@ class Settings:
 
     @property
     def PROJECT_NAME(self) -> str:  # noqa: N802
-        return os.getenv("PROJECT_NAME", "EZOPY MART TECH")
+        return os.getenv("PROJECT_NAME", "").strip()
+
+    @property
+    def PROJECT_URL(self) -> str:  # noqa: N802
+        return os.getenv("PROJECT_URL", "").strip().rstrip("/")
 
     @property
     def SECRET_KEY(self) -> str:  # noqa: N802
@@ -73,7 +77,7 @@ class Settings:
     # Payment & Receiver Settings
     @property
     def DBBL_RECEIVER_NAME(self) -> str:  # noqa: N802
-        return os.getenv("DBBL_RECEIVER_NAME", "EZOPY MART TECH")
+        return os.getenv("DBBL_RECEIVER_NAME") or self.PROJECT_NAME
 
     @property
     def DBBL_RECEIVER_BANK(self) -> str:  # noqa: N802

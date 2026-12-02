@@ -18,6 +18,7 @@ import {
   Crown,
 } from 'lucide-react'
 import type { User, Transaction, Subscription, Product, ProductType } from '../types'
+import { PROJECT_NAME } from '../config/env'
 
 interface Props {
   user: User
@@ -325,7 +326,7 @@ export const DashboardView: React.FC<Props> = ({
             <span className="text-rose-500 animate-pulse">❤️</span>
           </h2>
           <p className="text-xs text-rose-200/80 mt-1">
-            Welcome to EZOPY MART TECH. Manage your AI subscriptions, transactions, and product catalog.
+            Welcome to {PROJECT_NAME}. Manage your AI subscriptions, transactions, and product catalog.
           </p>
         </div>
 

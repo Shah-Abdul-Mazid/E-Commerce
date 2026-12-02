@@ -256,8 +256,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="EZOPY MART TECH - API",
-    description="Backend API for EZOPY MART TECH Tools Marketplace & DBBL NexusPay Memo Engine (MongoDB Atlas)",
+    title=f"{settings.PROJECT_NAME} - API" if settings.PROJECT_NAME else "API",
+    description=f"Backend API for {settings.PROJECT_NAME} Tools Marketplace & DBBL NexusPay Memo Engine (MongoDB Atlas)",
     version="2.0.0",
     lifespan=lifespan,
 )

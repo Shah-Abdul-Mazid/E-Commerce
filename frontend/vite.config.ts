@@ -1,8 +1,50 @@
+import path from 'node:path'
 import react from '@vitejs/plugin-react'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import { renderSitemapPayload } from './src/lib/sitemap.ts'
 
-function sitemapDevPlugin(): Plugin {
+function resolveEnvConfig(mode: string) {
+  const configDir = import.meta.dirname
+  const rootEnv = loadEnv(mode, path.resolve(configDir, '..'), ['VITE_', 'PROJECT_'])
+  const localEnv = loadEnv(mode, configDir, ['VITE_', 'PROJECT_'])
+
+  const projectName = (
+    process.env.PROJECT_NAME ||
+    process.env.VITE_PROJECT_NAME ||
+    localEnv.PROJECT_NAME ||
+    localEnv.VITE_PROJECT_NAME ||
+    rootEnv.PROJECT_NAME ||
+    rootEnv.VITE_PROJECT_NAME ||
+    ''
+  ).trim()
+
+  const projectUrl = (
+    process.env.PROJECT_URL ||
+    process.env.VITE_PROJECT_URL ||
+    localEnv.PROJECT_URL ||
+    localEnv.VITE_PROJECT_URL ||
+    rootEnv.PROJECT_URL ||
+    rootEnv.VITE_PROJECT_URL ||
+    ''
+  )
+    .trim()
+    .replace(/\/+$/, '')
+
+  return { projectName, projectUrl }
+}
+
+function projectHtmlEnvPlugin(projectName: string, projectUrl: string): Plugin {
+  return {
+    name: 'project-html-env',
+    transformIndexHtml(html) {
+      return html
+        .replace(/%PROJECT_NAME%/g, projectName)
+        .replace(/%PROJECT_URL%/g, projectUrl)
+    },
+  }
+}
+
+function sitemapDevPlugin(projectName: string, projectUrl: string): Plugin {
   const attachMiddleware = (middlewares: {
     use: (
       handler: (
@@ -36,6 +78,8 @@ function sitemapDevPlugin(): Plugin {
         accept: acceptHeader,
         userAgent: uaHeader,
         buildTimestamp: process.env.VITE_BUILD_TIMESTAMP,
+        siteUrl: projectUrl,
+        projectName,
       })
 
       res.statusCode = 200
@@ -58,10 +102,23 @@ function sitemapDevPlugin(): Plugin {
 }
 
 // https://vite.dev/config/
-export default defineConfig({
-  plugins: [react(), sitemapDevPlugin()],
-  server: {
-    port: 5174,       // ← fixed port — never auto-increments
-    strictPort: true, // ← if 5174 is busy, throw an error instead of silently switching
-  },
+export default defineConfig(({ mode }) => {
+  const { projectName, projectUrl } = resolveEnvConfig(mode)
+
+  return {
+    envPrefix: ['VITE_', 'PROJECT_'],
+    define: {
+      'import.meta.env.PROJECT_NAME': JSON.stringify(projectName),
+      'import.meta.env.PROJECT_URL': JSON.stringify(projectUrl),
+    },
+    plugins: [
+      react(),
+      projectHtmlEnvPlugin(projectName, projectUrl),
+      sitemapDevPlugin(projectName, projectUrl),
+    ],
+    server: {
+      port: 5174,       // ← fixed port — never auto-increments
+      strictPort: true, // ← if 5174 is busy, throw an error instead of silently switching
+    },
+  }
 })
