@@ -25,13 +25,15 @@ except ImportError:
     SSLCOMMERZ = None
 
 # Configure logging
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s"
+)
 logger = logging.getLogger(__name__)
 
 # Load environment variables (local dev)
 load_dotenv()
 # Also load from root .env for Vercel monorepo layout
-_root_env = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '.env')
+_root_env = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".env")
 if os.path.exists(_root_env):
     load_dotenv(_root_env, override=False)
 
@@ -39,21 +41,25 @@ APP_BASE_URL = os.getenv("APP_BASE_URL", "").rstrip("/")
 FRONTEND_URL = os.getenv("FRONTEND_URL", "").rstrip("/")
 
 
-def _get_ssl_client(store_id_override: Optional[str] = None, store_pass_override: Optional[str] = None):
+def _get_ssl_client(
+    store_id_override: Optional[str] = None, store_pass_override: Optional[str] = None
+):
     """Return a fresh SSLCOMMERZ client using env-vars resolved at call time (Vercel-safe)."""
     is_live = os.getenv("SSL_IS_LIVE", "false").strip().lower() in ("true", "1", "yes")
     is_sandbox = not is_live
 
-    store_id = store_id_override or (
-        os.getenv("SSL_STORE_ID")
-        or os.getenv("SSL_COMMERZ_STORE_ID")
-        or ""
-    ).strip()
-    store_pass = store_pass_override or (
-        os.getenv("SSL_STORE_PASSWORD")
-        or os.getenv("SSL_COMMERZ_STORE_PASS")
-        or ""
-    ).strip()
+    store_id = (
+        store_id_override
+        or (
+            os.getenv("SSL_STORE_ID") or os.getenv("SSL_COMMERZ_STORE_ID") or ""
+        ).strip()
+    )
+    store_pass = (
+        store_pass_override
+        or (
+            os.getenv("SSL_STORE_PASSWORD") or os.getenv("SSL_COMMERZ_STORE_PASS") or ""
+        ).strip()
+    )
 
     # In sandbox mode, replace known deactivated store IDs with active sandbox credentials
     if is_sandbox:
@@ -63,7 +69,9 @@ def _get_ssl_client(store_id_override: Optional[str] = None, store_pass_override
 
     if not (SSLCOMMERZ and store_id and store_pass):
         return None, store_id, store_pass, is_sandbox
-    client = SSLCOMMERZ({"store_id": store_id, "store_pass": store_pass, "issandbox": is_sandbox})
+    client = SSLCOMMERZ(
+        {"store_id": store_id, "store_pass": store_pass, "issandbox": is_sandbox}
+    )
     return client, store_id, store_pass, is_sandbox
 
 
@@ -83,7 +91,7 @@ orders_db: Dict[str, Dict[str, Any]] = {}
 app = FastAPI(
     title=app_settings.PROJECT_NAME,
     description="Full-stack AI Tools Marketplace & SSLCommerz / NexusPay Gateway (MongoDB Atlas)",
-    version="2.0.0"
+    version="2.0.0",
 )
 
 # Enable CORS for frontend applications
@@ -102,6 +110,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 # ==========================================
 # Global exception handlers — ALWAYS return JSON
 # ==========================================
+
 
 @app.exception_handler(StarletteHTTPException)
 async def _http_exc_handler(request: Request, exc: StarletteHTTPException):
@@ -126,6 +135,7 @@ async def _generic_exc_handler(request: Request, exc: Exception):
         status_code=500,
         content={"detail": "Internal server error. Please try again."},
     )
+
 
 # Import and mount routers & MongoDB Atlas seeding
 from app.api.v1.auth import router as auth_router
@@ -164,11 +174,15 @@ class CustomerInfo(BaseModel):
 
 class PaymentInitRequest(BaseModel):
     amount: float = Field(default=100.26, gt=0, description="Order total in BDT")
-    product_name: str = Field(default="Premium Wireless Headphones", description="Name of the item")
+    product_name: str = Field(
+        default="Premium Wireless Headphones", description="Name of the item"
+    )
     product_id: Optional[str] = Field(default=None, description="Product ID")
     product_category: str = Field(default="Electronics", description="Product category")
     customer: Optional[CustomerInfo] = Field(default_factory=CustomerInfo)
-    tran_id: Optional[str] = Field(default=None, description="Optional custom transaction ID")
+    tran_id: Optional[str] = Field(
+        default=None, description="Optional custom transaction ID"
+    )
     user_id: Optional[str] = Field(default=None, description="User ID if available")
 
 
@@ -182,10 +196,14 @@ class RefundRequest(BaseModel):
 # MongoDB SSLCommerz Order Fulfillment Helper
 # ==========================================
 
-async def _fulfill_ssl_order(payload: dict, val_id: str, tran_id: str, amount_val: float = None):
+
+async def _fulfill_ssl_order(
+    payload: dict, val_id: str, tran_id: str, amount_val: float = None
+):
     """Save verified SSLCommerz transaction, memo, and active subscription into MongoDB Atlas."""
     try:
         from app.core.database import get_database
+
         db = get_database()
         now_utc = datetime.utcnow()
         amount = float(amount_val or payload.get("amount") or 599.0)
@@ -194,18 +212,34 @@ async def _fulfill_ssl_order(payload: dict, val_id: str, tran_id: str, amount_va
 
         existing_trx = await db["transactions"].find_one({"transaction_id": tran_id})
 
-        user_id = payload.get("value_a") or (existing_trx.get("user_id") if existing_trx else None)
+        user_id = payload.get("value_a") or (
+            existing_trx.get("user_id") if existing_trx else None
+        )
         customer_email = (
-            payload.get("value_c")
-            or payload.get("cus_email")
-            or (existing_trx.get("customer_email") if existing_trx else None)
-            or ""
-        ).strip().lower()
-        customer_name = payload.get("cus_name") or (existing_trx.get("customer_name") if existing_trx else None) or "Customer"
-        customer_phone = payload.get("cus_phone") or (existing_trx.get("customer_phone") if existing_trx else None)
+            (
+                payload.get("value_c")
+                or payload.get("cus_email")
+                or (existing_trx.get("customer_email") if existing_trx else None)
+                or ""
+            )
+            .strip()
+            .lower()
+        )
+        customer_name = (
+            payload.get("cus_name")
+            or (existing_trx.get("customer_name") if existing_trx else None)
+            or "Customer"
+        )
+        customer_phone = payload.get("cus_phone") or (
+            existing_trx.get("customer_phone") if existing_trx else None
+        )
 
-        product_id = payload.get("value_b") or (existing_trx.get("product_id") if existing_trx else None)
-        product_title = payload.get("value_d") or (existing_trx.get("product_title") if existing_trx else None)
+        product_id = payload.get("value_b") or (
+            existing_trx.get("product_id") if existing_trx else None
+        )
+        product_title = payload.get("value_d") or (
+            existing_trx.get("product_title") if existing_trx else None
+        )
 
         if not user_id and customer_email:
             u = await db["users"].find_one({"email": customer_email})
@@ -216,7 +250,9 @@ async def _fulfill_ssl_order(payload: dict, val_id: str, tran_id: str, amount_va
         if not product_id or not product_title:
             p = await db["products"].find_one({"price_bdt": amount})
             if not p:
-                p = await db["products"].find_one({"title": {"$regex": "Premium", "$options": "i"}})
+                p = await db["products"].find_one(
+                    {"title": {"$regex": "Premium", "$options": "i"}}
+                )
             if p:
                 product_id = product_id or p["id"]
                 product_title = product_title or p["title"]
@@ -224,8 +260,12 @@ async def _fulfill_ssl_order(payload: dict, val_id: str, tran_id: str, amount_va
         product_id = product_id or "5406c043-cb0a-41e8-b7a9-8e537e3b1ea0"
         product_title = product_title or "Premium Package"
 
-        trx_uuid = (existing_trx.get("id") if existing_trx else None) or str(uuid.uuid4())
-        order_id = (existing_trx.get("order_id") if existing_trx else None) or f"EZ-{uuid.uuid4().hex[:8].upper()}"
+        trx_uuid = (existing_trx.get("id") if existing_trx else None) or str(
+            uuid.uuid4()
+        )
+        order_id = (
+            existing_trx.get("order_id") if existing_trx else None
+        ) or f"EZ-{uuid.uuid4().hex[:8].upper()}"
 
         await db["transactions"].update_one(
             {"transaction_id": tran_id},
@@ -242,12 +282,16 @@ async def _fulfill_ssl_order(payload: dict, val_id: str, tran_id: str, amount_va
                     "amount_bdt": amount,
                     "payment_method": "SSLCOMMERZ",
                     "transaction_id": tran_id,
-                    "sender_account": payload.get("card_no") or payload.get("card_issuer") or card_type,
+                    "sender_account": payload.get("card_no")
+                    or payload.get("card_issuer")
+                    or card_type,
                     "memo_type": "BILL_PAYMENT",
                     "status": "VERIFIED",
                     "val_id": val_id,
                     "bank_tran_id": bank_tran_id,
-                    "created_at": (existing_trx.get("created_at") if existing_trx else now_utc),
+                    "created_at": (
+                        existing_trx.get("created_at") if existing_trx else now_utc
+                    ),
                     "updated_at": now_utc,
                 }
             },
@@ -266,14 +310,17 @@ async def _fulfill_ssl_order(payload: dict, val_id: str, tran_id: str, amount_va
                     "receiver_bank": "Dutch-Bangla Bank PLC",
                     "receiver_account": "107.110.198425",
                     "sender_card_type": card_type,
-                    "sender_card_number": payload.get("card_no") or "9011-XXXX-XXXX-4581",
+                    "sender_card_number": payload.get("card_no")
+                    or "9011-XXXX-XXXX-4581",
                     "nexus_pay_id": f"NX-{tran_id[-6:]}",
                     "biller_name": product_title,
                     "biller_code": "DBBL-EDU-8810",
                     "student_id": "2022-1-60-019",
                     "paid_from_channel": "SSLCOMMERZ",
                     "fee_bdt": 0.00,
-                    "formatted_timestamp": datetime.now().strftime("%d-%b-%Y %I:%M:%S %p"),
+                    "formatted_timestamp": datetime.now().strftime(
+                        "%d-%b-%Y %I:%M:%S %p"
+                    ),
                     "raw_reference": order_id,
                 }
             },
@@ -282,7 +329,11 @@ async def _fulfill_ssl_order(payload: dict, val_id: str, tran_id: str, amount_va
 
         # Activate subscription
         if user_id or customer_email:
-            sub_filter = {"user_id": user_id, "product_id": product_id} if user_id else {"customer_email": customer_email, "product_id": product_id}
+            sub_filter = (
+                {"user_id": user_id, "product_id": product_id}
+                if user_id
+                else {"customer_email": customer_email, "product_id": product_id}
+            )
             existing_sub = await db["subscriptions"].find_one(sub_filter)
             creds = (
                 f"Product: {product_title}\n"
@@ -295,7 +346,13 @@ async def _fulfill_ssl_order(payload: dict, val_id: str, tran_id: str, amount_va
                 new_end = existing_sub.get("end_date", now_utc) + timedelta(days=30)
                 await db["subscriptions"].update_one(
                     {"_id": existing_sub["_id"]},
-                    {"$set": {"end_date": new_end, "access_credentials": creds, "status": "ACTIVE"}},
+                    {
+                        "$set": {
+                            "end_date": new_end,
+                            "access_credentials": creds,
+                            "status": "ACTIVE",
+                        }
+                    },
                 )
             else:
                 sub_doc = {
@@ -310,14 +367,19 @@ async def _fulfill_ssl_order(payload: dict, val_id: str, tran_id: str, amount_va
                     "access_credentials": creds,
                 }
                 await db["subscriptions"].insert_one(sub_doc)
-        logger.info(f"SSLCommerz order {tran_id} fulfilled in MongoDB for {customer_email} (User: {user_id})")
+        logger.info(
+            f"SSLCommerz order {tran_id} fulfilled in MongoDB for {customer_email} (User: {user_id})"
+        )
     except Exception as e:
-        logger.error(f"Error in _fulfill_ssl_order for {tran_id}: {str(e)}", exc_info=True)
+        logger.error(
+            f"Error in _fulfill_ssl_order for {tran_id}: {str(e)}", exc_info=True
+        )
 
 
 # ==========================================
 # API Routes
 # ==========================================
+
 
 @app.get("/")
 async def root():
@@ -326,7 +388,7 @@ async def root():
         "service": "SSLCommerz Payment Gateway Backend",
         "store_id": STORE_ID,
         "is_sandbox": IS_SANDBOX,
-        "docs_url": "/docs"
+        "docs_url": "/docs",
     }
 
 
@@ -342,7 +404,9 @@ async def init_payment(request: Request, payload: PaymentInitRequest):
     if not sslcz_client:
         logger.error(
             "SSLCommerz not initialised — missing SSL_STORE_ID or SSL_STORE_PASSWORD. "
-            "store_id=%r store_pass_set=%s", store_id, bool(store_pass)
+            "store_id=%r store_pass_set=%s",
+            store_id,
+            bool(store_pass),
         )
         return JSONResponse(
             status_code=503,
@@ -364,11 +428,13 @@ async def init_payment(request: Request, payload: PaymentInitRequest):
         if auth_hdr.startswith("Bearer "):
             try:
                 from app.core.security import decode_access_token
+
                 user_id = decode_access_token(auth_hdr.split(" ", 1)[1])
             except Exception:
                 pass
 
     from app.core.database import get_database
+
     db = get_database()
     customer_email = cust.email.strip().lower() if cust.email else ""
     if not user_id and customer_email:
@@ -435,28 +501,42 @@ async def init_payment(request: Request, payload: PaymentInitRequest):
         response = sslcz_client.createSession(post_body)
     except Exception as e:
         logger.error(f"Error calling SSLCommerz createSession: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Failed to communicate with SSLCommerz: {str(e)}")
+        raise HTTPException(
+            status_code=500, detail=f"Failed to communicate with SSLCommerz: {str(e)}"
+        )
 
     logger.info(f"SSLCommerz createSession response: {response}")
 
     # Fallback retry in sandbox mode if merchant store credentials expired / deactivated
-    if is_sandbox and isinstance(response, dict) and response.get("status") != "SUCCESS":
+    if (
+        is_sandbox
+        and isinstance(response, dict)
+        and response.get("status") != "SUCCESS"
+    ):
         failed_reason = str(response.get("failedreason") or "")
         if "Credential Error" in failed_reason or "De-active" in failed_reason:
-            logger.warning("SSLCommerz store credential error with %s, falling back to official testbox sandbox...", store_id)
+            logger.warning(
+                "SSLCommerz store credential error with %s, falling back to official testbox sandbox...",
+                store_id,
+            )
             backup_client, _, _, _ = _get_ssl_client("testbox", "qwerty")
             if backup_client:
                 try:
                     retry_response = backup_client.createSession(post_body)
                     logger.info(f"SSLCommerz testbox retry response: {retry_response}")
-                    if isinstance(retry_response, dict) and retry_response.get("status") == "SUCCESS":
+                    if (
+                        isinstance(retry_response, dict)
+                        and retry_response.get("status") == "SUCCESS"
+                    ):
                         response = retry_response
                 except Exception as retry_err:
                     logger.error(f"testbox retry failed: {retry_err}")
 
     # Check session creation status
     if isinstance(response, dict) and response.get("status") == "SUCCESS":
-        gateway_url = response.get("GatewayPageURL") or response.get("redirectGatewayURL")
+        gateway_url = response.get("GatewayPageURL") or response.get(
+            "redirectGatewayURL"
+        )
         session_key = response.get("sessionkey")
 
         # Save order tracking info
@@ -479,7 +559,11 @@ async def init_payment(request: Request, payload: PaymentInitRequest):
             "redirectGatewayURL": gateway_url,
         }
     else:
-        failed_reason = response.get("failedreason") if isinstance(response, dict) else str(response)
+        failed_reason = (
+            response.get("failedreason")
+            if isinstance(response, dict)
+            else str(response)
+        )
         logger.error(f"Failed to create SSLCommerz session: {failed_reason}")
         return JSONResponse(
             status_code=400,
@@ -488,7 +572,7 @@ async def init_payment(request: Request, payload: PaymentInitRequest):
                 "message": "Could not create SSLCommerz payment session",
                 "reason": failed_reason,
                 "raw_response": response,
-            }
+            },
         )
 
 
@@ -517,7 +601,9 @@ async def payment_success(request: Request):
             if sslcz_client:
                 validation_res = sslcz_client.validationTransactionOrder(val_id)
                 logger.info(f"Validation API response: {validation_res}")
-                if isinstance(validation_res, dict) and validation_res.get("status") in ["VALID", "VALIDATED"]:
+                if isinstance(validation_res, dict) and validation_res.get(
+                    "status"
+                ) in ["VALID", "VALIDATED"]:
                     is_valid = True
         except Exception as e:
             logger.error(f"Validation check failed with error: {str(e)}")
@@ -527,15 +613,17 @@ async def payment_success(request: Request):
 
     # Update order state in memory
     if tran_id in orders_db:
-        orders_db[tran_id].update({
-            "status": "VALID" if is_valid else "PAID_UNVERIFIED",
-            "val_id": val_id,
-            "amount": amount or orders_db[tran_id].get("amount"),
-            "card_type": card_type,
-            "bank_tran_id": bank_tran_id,
-            "callback_payload": payload,
-            "validation_response": validation_res,
-        })
+        orders_db[tran_id].update(
+            {
+                "status": "VALID" if is_valid else "PAID_UNVERIFIED",
+                "val_id": val_id,
+                "amount": amount or orders_db[tran_id].get("amount"),
+                "card_type": card_type,
+                "bank_tran_id": bank_tran_id,
+                "callback_payload": payload,
+                "validation_response": validation_res,
+            }
+        )
     else:
         orders_db[tran_id] = {
             "tran_id": tran_id,
@@ -574,17 +662,17 @@ async def payment_fail(request: Request):
     error = payload.get("error") or "Payment transaction failed"
 
     if tran_id in orders_db:
-        orders_db[tran_id].update({
-            "status": "FAILED",
-            "failure_reason": error,
-            "callback_payload": payload,
-        })
+        orders_db[tran_id].update(
+            {
+                "status": "FAILED",
+                "failure_reason": error,
+                "callback_payload": payload,
+            }
+        )
 
     frontend_origin = _resolve_origin(request, FRONTEND_URL)
     redirect_url = (
-        f"{frontend_origin}/?status=failed"
-        f"&tran_id={tran_id or ''}"
-        f"&error={error}"
+        f"{frontend_origin}/?status=failed&tran_id={tran_id or ''}&error={error}"
     )
     return RedirectResponse(url=redirect_url, status_code=303)
 
@@ -601,16 +689,15 @@ async def payment_cancel(request: Request):
     tran_id = payload.get("tran_id")
 
     if tran_id in orders_db:
-        orders_db[tran_id].update({
-            "status": "CANCELLED",
-            "callback_payload": payload,
-        })
+        orders_db[tran_id].update(
+            {
+                "status": "CANCELLED",
+                "callback_payload": payload,
+            }
+        )
 
     frontend_origin = _resolve_origin(request, FRONTEND_URL)
-    redirect_url = (
-        f"{frontend_origin}/?status=cancelled"
-        f"&tran_id={tran_id or ''}"
-    )
+    redirect_url = f"{frontend_origin}/?status=cancelled&tran_id={tran_id or ''}"
     return RedirectResponse(url=redirect_url, status_code=303)
 
 
@@ -653,8 +740,8 @@ async def instant_payment_notification(request: Request):
             content={
                 "status": "FAILED",
                 "message": "IPN hash validation failed",
-                "tran_id": tran_id
-            }
+                "tran_id": tran_id,
+            },
         )
 
     # Perform order validation via SSLCommerz validation API
@@ -667,40 +754,57 @@ async def instant_payment_notification(request: Request):
             logger.error(f"IPN Validation API call failed: {str(e)}")
 
     if tran_id in orders_db:
-        orders_db[tran_id].update({
-            "ipn_received": True,
-            "ipn_status": ipn_status,
-            "ipn_payload": payload,
-            "validation_response": validation_res,
-            "status": "VALID" if (validation_res and validation_res.get("status") in ["VALID", "VALIDATED"]) else ipn_status
-        })
+        orders_db[tran_id].update(
+            {
+                "ipn_received": True,
+                "ipn_status": ipn_status,
+                "ipn_payload": payload,
+                "validation_response": validation_res,
+                "status": "VALID"
+                if (
+                    validation_res
+                    and validation_res.get("status") in ["VALID", "VALIDATED"]
+                )
+                else ipn_status,
+            }
+        )
 
     # Fulfill order in MongoDB Atlas if valid or successful
-    if ipn_status in ["VALID", "VALIDATED", "SUCCESS", "COMPLETE"] or (validation_res and validation_res.get("status") in ["VALID", "VALIDATED"]):
-        await _fulfill_ssl_order(payload, val_id, tran_id, float(payload.get("amount") or 0.0))
+    if ipn_status in ["VALID", "VALIDATED", "SUCCESS", "COMPLETE"] or (
+        validation_res and validation_res.get("status") in ["VALID", "VALIDATED"]
+    ):
+        await _fulfill_ssl_order(
+            payload, val_id, tran_id, float(payload.get("amount") or 0.0)
+        )
 
     return {
         "status": "SUCCESS",
         "message": "IPN verified and processed successfully",
         "tran_id": tran_id,
         "ipn_status": ipn_status,
-        "validation": validation_res
+        "validation": validation_res,
     }
 
 
 @app.get("/api/query-session")
-async def query_session(sessionkey: str = Query(..., description="SSLCommerz session key")):
+async def query_session(
+    sessionkey: str = Query(..., description="SSLCommerz session key"),
+):
     """
     Query transaction status by session key using sslcz.transaction_query_session().
     """
     sslcz_client, _, _, _ = _get_ssl_client()
     if not sslcz_client:
-        raise HTTPException(status_code=503, detail="Payment gateway client is unavailable")
+        raise HTTPException(
+            status_code=503, detail="Payment gateway client is unavailable"
+        )
     try:
         response = sslcz_client.transaction_query_session(sessionkey)
         return {"status": "SUCCESS", "data": response}
     except Exception as e:
-        logger.error(f"Failed to query transaction by sessionkey {sessionkey}: {str(e)}")
+        logger.error(
+            f"Failed to query transaction by sessionkey {sessionkey}: {str(e)}"
+        )
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -711,13 +815,15 @@ async def query_tranid(tran_id: str = Query(..., description="Transaction ID")):
     """
     sslcz_client, _, _, _ = _get_ssl_client()
     if not sslcz_client:
-        raise HTTPException(status_code=503, detail="Payment gateway client is unavailable")
+        raise HTTPException(
+            status_code=503, detail="Payment gateway client is unavailable"
+        )
     try:
         response = sslcz_client.transaction_query_tranid(tran_id)
         return {
             "status": "SUCCESS",
             "data": response,
-            "internal_order": orders_db.get(tran_id)
+            "internal_order": orders_db.get(tran_id),
         }
     except Exception as e:
         logger.error(f"Failed to query transaction by tran_id {tran_id}: {str(e)}")
@@ -731,31 +837,34 @@ async def init_refund(payload: RefundRequest):
     """
     sslcz_client, _, _, _ = _get_ssl_client()
     if not sslcz_client:
-        raise HTTPException(status_code=503, detail="Payment gateway client is unavailable")
+        raise HTTPException(
+            status_code=503, detail="Payment gateway client is unavailable"
+        )
     try:
         response = sslcz_client.init_refund(
             bank_tran_id=payload.bank_tran_id,
             refund_amount=str(payload.refund_amount),
-            refund_remarks=payload.refund_remarks
+            refund_remarks=payload.refund_remarks,
         )
         logger.info(f"Refund initiated response: {response}")
-        return {
-            "status": "SUCCESS",
-            "data": response
-        }
+        return {"status": "SUCCESS", "data": response}
     except Exception as e:
         logger.error(f"Failed to initiate refund: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.get("/api/refund-status")
-async def refund_status(refund_ref_id: str = Query(..., description="Refund reference ID")):
+async def refund_status(
+    refund_ref_id: str = Query(..., description="Refund reference ID"),
+):
     """
     Check refund status using sslcz.query_refund_status().
     """
     sslcz_client, _, _, _ = _get_ssl_client()
     if not sslcz_client:
-        raise HTTPException(status_code=503, detail="Payment gateway client is unavailable")
+        raise HTTPException(
+            status_code=503, detail="Payment gateway client is unavailable"
+        )
     try:
         response = sslcz_client.query_refund_status(refund_ref_id)
         return {"status": "SUCCESS", "data": response}
@@ -773,10 +882,7 @@ async def list_orders():
 
 
 def _get_sitemap_site_url() -> str:
-    return (
-        app_settings.PROJECT_URL
-        or os.getenv("FRONTEND_URL", "").strip().rstrip("/")
-    )
+    return app_settings.PROJECT_URL or os.getenv("FRONTEND_URL", "").strip().rstrip("/")
 
 
 def _get_sitemap_host(site_url: str) -> str:
@@ -786,7 +892,9 @@ def _get_sitemap_host(site_url: str) -> str:
     return parsed.netloc or site_url
 
 
-_CRAWLER_UA_RE = re.compile(r"bot|crawler|spider|slurp|bingpreview|google", re.IGNORECASE)
+_CRAWLER_UA_RE = re.compile(
+    r"bot|crawler|spider|slurp|bingpreview|google", re.IGNORECASE
+)
 _SITEMAP_CACHE_HEADERS = {
     "Cache-Control": "public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400",
     "Vary": "Accept",
@@ -907,15 +1015,17 @@ def _build_sitemap_html(routes: list[dict[str, Any]]) -> str:
     rows = "".join(
         f"""
         <tr>
-          <td><a class="url-link" href="{html.escape(site_url + ('' if r['path'] == '/' else r['path'].rstrip('/')), quote=True)}">{html.escape(site_url + ('' if r['path'] == '/' else r['path'].rstrip('/')), quote=True)}</a></td>
-          <td><span class="priority-pill">{html.escape(r['priority'], quote=True)}</span></td>
-          <td class="freq-text">{html.escape(r['changefreq'], quote=True)}</td>
-          <td>{html.escape(r['lastmod'], quote=True)}</td>
+          <td><a class="url-link" href="{html.escape(site_url + ("" if r["path"] == "/" else r["path"].rstrip("/")), quote=True)}">{html.escape(site_url + ("" if r["path"] == "/" else r["path"].rstrip("/")), quote=True)}</a></td>
+          <td><span class="priority-pill">{html.escape(r["priority"], quote=True)}</span></td>
+          <td class="freq-text">{html.escape(r["changefreq"], quote=True)}</td>
+          <td>{html.escape(r["lastmod"], quote=True)}</td>
         </tr>"""
         for r in routes
     )
     url_count_label = (
-        "1 Canonical Public URL" if len(routes) == 1 else f"{len(routes)} Canonical Public URLs"
+        "1 Canonical Public URL"
+        if len(routes) == 1
+        else f"{len(routes)} Canonical Public URLs"
     )
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -1070,7 +1180,7 @@ def _build_sitemap_html(routes: list[dict[str, Any]]) -> str:
           Private dashboard and internal API endpoints are excluded.
         </p>
         <div class="credits">
-          <span>Engineered by <strong>Shah Abdul Mazid</strong> (AI &amp; ML Engineer)</span>
+          <span>Engineered by <strong>Engr. Shah Abdul Mazid</strong> (AI &amp; ML Engineer)</span>
           <div class="credit-links">
             <a class="pill-link" href="https://shahabdulmazidezan.me" target="_blank" rel="noopener noreferrer">Portfolio</a>
             <a class="pill-link" href="https://github.com/Shah-Abdul-Mazid" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -1128,4 +1238,5 @@ async def get_sitemap(request: Request, format: Optional[str] = Query(default=No
 
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

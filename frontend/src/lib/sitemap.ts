@@ -339,7 +339,7 @@ export function buildSitemapHtml(
           Private dashboard and internal API endpoints are excluded.
         </p>
         <div class="credits">
-          <span>Engineered by <strong>Shah Abdul Mazid</strong> (AI &amp; ML Engineer)</span>
+          <span>Engineered by <strong>Engr. Shah Abdul Mazid</strong> (AI &amp; ML Engineer)</span>
           <div class="credit-links">
             <a class="pill-link" href="https://shahabdulmazidezan.me" target="_blank" rel="noopener noreferrer">Portfolio</a>
             <a class="pill-link" href="https://github.com/Shah-Abdul-Mazid" target="_blank" rel="noopener noreferrer">GitHub</a>
