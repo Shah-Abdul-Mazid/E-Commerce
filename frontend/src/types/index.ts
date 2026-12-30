@@ -1,7 +1,7 @@
 export type UserRole = 'ADMIN' | 'CUSTOMER'
 export type ProductType = 'PACKAGE' | 'SINGLE_TOOL'
 export type SubscriptionStatus = 'ACTIVE' | 'EXPIRED' | 'PENDING'
-export type PaymentMethod = 'SSLCOMMERZ' | 'BKASH' | 'NAGAD' | 'ROCKET' | 'NEXUSPAY_DBBL'
+export type PaymentMethod = 'SSLCOMMERZ' | 'STRIPE' | 'BKASH' | 'NAGAD' | 'ROCKET' | 'NEXUSPAY_DBBL'
 export type MemoType = 'FUND_TRANSFER' | 'BILL_PAYMENT'
 export type TransactionStatus = 'PENDING' | 'VERIFIED' | 'REJECTED'
 

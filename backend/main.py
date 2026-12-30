@@ -24,6 +24,11 @@ try:
 except ImportError:
     SSLCOMMERZ = None
 
+try:
+    import stripe
+except ImportError:
+    stripe = None
+
 # Configure logging
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s"
@@ -89,7 +94,7 @@ def _resolve_origin(request: Request, configured_url: str) -> str:
 orders_db: Dict[str, Dict[str, Any]] = {}
 
 app = FastAPI(
-    title=app_settings.PROJECT_NAME,
+    title=app_settings.PROJECT_NAME or "EZOPY MART TECH API",
     description="Full-stack AI Tools Marketplace & SSLCommerz / NexusPay Gateway (MongoDB Atlas)",
     version="2.0.0",
 )
@@ -190,6 +195,12 @@ class RefundRequest(BaseModel):
     bank_tran_id: str = Field(..., description="The transaction ID at Bank end")
     refund_amount: float = Field(..., gt=0, description="Amount to refund")
     refund_remarks: str = Field(..., description="Reason for refund")
+
+
+class StripeCheckoutRequest(BaseModel):
+    item_name: str = Field(..., min_length=1, description="Course, bundle, or product name")
+    amount_minor: int = Field(..., gt=0, description="Amount in minor currency units (e.g. cents)")
+    order_id: Optional[str] = Field(default=None, description="Unique order identifier")
 
 
 # ==========================================
@@ -1212,6 +1223,210 @@ def _build_sitemap_html(routes: list[dict[str, Any]]) -> str:
     </div>
   </body>
 </html>"""
+
+
+# ==========================================
+# Stripe Sandbox Checkout & Webhook Routes
+# ==========================================
+
+
+def _get_stripe_config() -> Dict[str, str]:
+    """Resolve Stripe Sandbox configuration lazily from environment variables."""
+    return {
+        "secret_key": (os.getenv("STRIPE_SECRET_KEY") or "").strip(),
+        "webhook_secret": (os.getenv("STRIPE_WEBHOOK_SECRET") or "").strip(),
+        "success_url": (os.getenv("STRIPE_SUCCESS_URL") or "").strip(),
+        "cancel_url": (os.getenv("STRIPE_CANCEL_URL") or "").strip(),
+        "business_tag": (os.getenv("BUSINESS_TAG") or "ezopy_mart_tech").strip() or "ezopy_mart_tech",
+    }
+
+
+async def _mark_stripe_order_paid(session_obj: Dict[str, Any], order_id: str, business_tag: str) -> None:
+    """Mark a Stripe Checkout order as paid in memory and MongoDB Atlas (if configured)."""
+    session_id = session_obj.get("id") or ""
+    amount_total = session_obj.get("amount_total") or 0
+    currency = (session_obj.get("currency") or "eur").upper()
+    customer_details = session_obj.get("customer_details") or {}
+    customer_email = (customer_details.get("email") or session_obj.get("customer_email") or "").strip().lower()
+    customer_name = customer_details.get("name") or "Stripe Customer"
+
+    if order_id in orders_db:
+        orders_db[order_id].update(
+            {
+                "status": "PAID",
+                "stripe_session_id": session_id,
+                "payment_status": session_obj.get("payment_status") or "paid",
+                "amount_minor": amount_total,
+                "currency": currency,
+                "business": business_tag,
+                "paid_at": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+    else:
+        orders_db[order_id] = {
+            "order_id": order_id,
+            "status": "PAID",
+            "stripe_session_id": session_id,
+            "payment_status": session_obj.get("payment_status") or "paid",
+            "amount_minor": amount_total,
+            "currency": currency,
+            "business": business_tag,
+            "paid_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+    if not app_settings.MONGODB_URI:
+        logger.info("Stripe order %s marked PAID in memory (MongoDB URI not configured).", order_id)
+        return
+
+    try:
+        from app.core.database import get_database
+
+        db = get_database()
+        now_utc = datetime.utcnow()
+        existing_trx = await db["transactions"].find_one({"order_id": order_id})
+        trx_uuid = (existing_trx.get("id") if existing_trx else None) or str(uuid.uuid4())
+        product_title = (existing_trx.get("product_title") if existing_trx else None) or "Stripe Sandbox Order"
+
+        await db["transactions"].update_one(
+            {"order_id": order_id},
+            {
+                "$set": {
+                    "id": trx_uuid,
+                    "order_id": order_id,
+                    "customer_email": customer_email or (existing_trx.get("customer_email") if existing_trx else ""),
+                    "customer_name": customer_name,
+                    "product_title": product_title,
+                    "amount_bdt": round(amount_total / 100.0, 2),
+                    "payment_method": "STRIPE",
+                    "transaction_id": session_id or order_id,
+                    "status": "VERIFIED",
+                    "stripe_session_id": session_id,
+                    "currency": currency,
+                    "business": business_tag,
+                    "updated_at": now_utc,
+                },
+                "$setOnInsert": {"created_at": now_utc},
+            },
+            upsert=True,
+        )
+        logger.info("Stripe order %s marked VERIFIED in MongoDB (session=%s).", order_id, session_id)
+    except Exception as db_err:
+        logger.warning("Stripe order %s paid, but MongoDB update skipped/failed: %s", order_id, db_err)
+
+
+@app.post("/api/checkout/stripe")
+async def create_stripe_checkout_session(request: Request, payload: StripeCheckoutRequest):
+    """Create a Stripe Checkout Session in payment mode (EUR sandbox)."""
+    if stripe is None:
+        raise HTTPException(status_code=503, detail="Stripe SDK is not installed on the server.")
+
+    cfg = _get_stripe_config()
+    if not cfg["secret_key"]:
+        raise HTTPException(status_code=503, detail="STRIPE_SECRET_KEY is not configured.")
+
+    stripe.api_key = cfg["secret_key"]
+
+    order_id = (payload.order_id or "").strip() or f"EZ-{uuid.uuid4().hex[:8].upper()}"
+    raw_name = payload.item_name.strip()
+    product_name = raw_name if raw_name.startswith("[EZOPY] ") else f"[EZOPY] {raw_name}"
+
+    frontend_origin = _resolve_origin(request, FRONTEND_URL)
+    success_url = cfg["success_url"] or f"{frontend_origin}/?payment=success&session_id={{CHECKOUT_SESSION_ID}}"
+    cancel_url = cfg["cancel_url"] or f"{frontend_origin}/?payment=cancel"
+
+    try:
+        session = stripe.checkout.Session.create(
+            mode="payment",
+            line_items=[
+                {
+                    "price_data": {
+                        "currency": "eur",
+                        "product_data": {"name": product_name},
+                        "unit_amount": payload.amount_minor,
+                    },
+                    "quantity": 1,
+                }
+            ],
+            client_reference_id=order_id,
+            metadata={
+                "business": cfg["business_tag"],
+                "order_id": order_id,
+            },
+            success_url=success_url,
+            cancel_url=cancel_url,
+        )
+    except Exception as exc:
+        logger.error("Stripe Checkout Session creation failed: %s", exc)
+        raise HTTPException(status_code=400, detail=f"Stripe checkout error: {str(exc)}")
+
+    orders_db[order_id] = {
+        "order_id": order_id,
+        "item_name": product_name,
+        "amount_minor": payload.amount_minor,
+        "currency": "eur",
+        "stripe_session_id": session.id,
+        "status": "INITIATED",
+        "business": cfg["business_tag"],
+    }
+
+    return {
+        "status": "SUCCESS",
+        "checkout_url": session.url,
+        "session_id": session.id,
+        "order_id": order_id,
+        "currency": "eur",
+        "amount_minor": payload.amount_minor,
+    }
+
+
+@app.post("/api/webhooks/stripe", include_in_schema=False)
+async def stripe_webhook(request: Request):
+    """Verify Stripe webhook signature and fulfill completed checkout sessions."""
+    if stripe is None:
+        raise HTTPException(status_code=503, detail="Stripe SDK is not installed on the server.")
+
+    cfg = _get_stripe_config()
+    if not cfg["webhook_secret"]:
+        raise HTTPException(status_code=503, detail="STRIPE_WEBHOOK_SECRET is not configured.")
+
+    raw_payload = await request.body()
+    sig_header = request.headers.get("stripe-signature") or request.headers.get("Stripe-Signature")
+    if not sig_header:
+        raise HTTPException(status_code=400, detail="Missing Stripe-Signature header.")
+
+    try:
+        event = stripe.Webhook.construct_event(
+            payload=raw_payload,
+            sig_header=sig_header,
+            secret=cfg["webhook_secret"],
+        )
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid Stripe webhook payload.")
+    except Exception as exc:
+        logger.warning("Stripe webhook signature verification failed: %s", exc)
+        raise HTTPException(status_code=400, detail="Invalid Stripe webhook signature.")
+
+    event_type = event.get("type")
+    if event_type == "checkout.session.completed":
+        session_obj = (event.get("data") or {}).get("object") or {}
+        metadata = session_obj.get("metadata") or {}
+        if metadata.get("business") != cfg["business_tag"]:
+            logger.info(
+                "Ignoring Stripe checkout.session.completed for mismatched business=%r",
+                metadata.get("business"),
+            )
+            return {"status": "ignored", "reason": "business tag mismatch"}
+
+        order_id = (
+            metadata.get("order_id")
+            or session_obj.get("client_reference_id")
+            or session_obj.get("id")
+            or f"STRIPE-{uuid.uuid4().hex[:8].upper()}"
+        )
+        await _mark_stripe_order_paid(session_obj, order_id, cfg["business_tag"])
+        return {"status": "success", "event_type": event_type, "order_id": order_id}
+
+    return {"status": "received", "event_type": event_type}
 
 
 @app.get("/sitemap.xml")

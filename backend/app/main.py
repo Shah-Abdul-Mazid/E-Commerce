@@ -1,3 +1,4 @@
+import logging
 import os
 import uuid
 from contextlib import asynccontextmanager
@@ -245,7 +246,13 @@ async def ensure_db_initialized():
     global _db_initialized
     if _db_initialized:
         return
-    await seed_initial_data()
+    try:
+        await seed_initial_data()
+    except Exception as exc:
+        logging.getLogger(__name__).warning(
+            "Skipping MongoDB initialization (check MONGODB_DATABASE / MONGODB_URI): %s",
+            exc,
+        )
     _db_initialized = True
 
 

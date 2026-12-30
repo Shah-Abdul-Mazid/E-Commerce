@@ -12,7 +12,7 @@ interface Props {
   onRequireLogin: () => void
 }
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || ''
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || (import.meta.env.DEV ? 'http://127.0.0.1:8000' : '')
 
 export const CheckoutModal: React.FC<Props> = ({
   product,
@@ -52,6 +52,14 @@ export const CheckoutModal: React.FC<Props> = ({
       tag: 'SSLCommerz Authorized Merchant',
       instruction:
         'Click the button below to be redirected directly to the official SSLCommerz Sandbox payment page. You can test cards, mobile banking, and internet banking with instant return callback verification.',
+    },
+    STRIPE: {
+      title: 'Stripe Sandbox Checkout (EUR Test Mode)',
+      accountNo: 'Stripe Hosted Checkout',
+      accountName: 'Visa, Mastercard, Apple Pay, Google Pay (Sandbox)',
+      tag: 'Stripe Sandbox Gateway',
+      instruction:
+        'Click the button below to open Stripe Checkout in EUR sandbox mode. After payment, you will be redirected back with your Stripe session confirmation.',
     },
     NEXUSPAY_DBBL: {
       title: 'Dutch-Bangla Bank (NexusPay / DBBL Card)',
@@ -145,6 +153,45 @@ export const CheckoutModal: React.FC<Props> = ({
     }
   }
 
+  // Handler for Stripe Sandbox Checkout Redirect
+  const handleStripeCheckout = async () => {
+    setLoading(true)
+    setError(null)
+
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      }
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`
+      }
+
+      const orderId = `EZ-${Date.now().toString(36).toUpperCase()}`
+      const amountMinor = Math.max(50, Math.round(product.price_bdt))
+
+      const response = await fetch(`${BACKEND_URL}/api/checkout/stripe`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          item_name: product.title,
+          amount_minor: amountMinor,
+          order_id: orderId,
+        }),
+      })
+
+      const data = await response.json()
+      if (!response.ok || !data.checkout_url) {
+        throw new Error(data.detail || data.message || 'Failed to create Stripe checkout session')
+      }
+
+      window.location.href = data.checkout_url
+    } catch (err: any) {
+      console.error('Stripe Checkout Error:', err)
+      setError(err.message || 'Failed to connect with Stripe sandbox gateway')
+      setLoading(false)
+    }
+  }
+
   // Handler for Manual TrxID verification
   const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -224,9 +271,10 @@ export const CheckoutModal: React.FC<Props> = ({
             <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
               Select Payment Gateway
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {[
                 { id: 'SSLCOMMERZ', label: 'SSLCommerz', sub: 'Instant Sandbox' },
+                { id: 'STRIPE', label: 'Stripe', sub: 'Card / EUR' },
                 { id: 'NEXUSPAY_DBBL', label: 'DBBL NexusPay', sub: 'Instant Slip' },
                 { id: 'BKASH', label: 'bKash', sub: 'Auto Verify' },
                 { id: 'NAGAD', label: 'Nagad', sub: 'Fast Track' },
@@ -330,6 +378,55 @@ export const CheckoutModal: React.FC<Props> = ({
                   ) : (
                     <>
                       <span>Pay ৳{product.price_bdt} with SSLCommerz</span>
+                      <ExternalLink className="w-4 h-4" />
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          ) : method === 'STRIPE' ? (
+            /* Stripe Sandbox Option View */
+            <div className="space-y-5 animate-in fade-in duration-200">
+              <div className="p-4 rounded-2xl bg-gradient-to-br from-indigo-950/40 via-[#16122b] to-purple-950/30 border border-indigo-500/30 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-indigo-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <Zap className="w-4 h-4 text-amber-400" />
+                    <span>Stripe Sandbox Checkout</span>
+                  </span>
+                  <span className="text-[10px] bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-full font-bold">
+                    EUR Test Mode
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  {activeGuide.instruction}
+                </p>
+                <div className="flex items-center justify-between text-xs pt-2 border-t border-indigo-500/20">
+                  <span className="text-slate-400">Sandbox Charge (EUR):</span>
+                  <span className="font-bold text-amber-400">
+                    €{(Math.max(50, Math.round(product.price_bdt)) / 100).toFixed(2)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleStripeCheckout}
+                  disabled={loading}
+                  className="flex-1 py-3 px-6 rounded-xl font-extrabold text-sm text-white bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 active:scale-95 transition shadow-lg shadow-indigo-600/30 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {loading ? (
+                    <span>Opening Stripe Checkout...</span>
+                  ) : (
+                    <>
+                      <span>Pay with Stripe (Sandbox)</span>
                       <ExternalLink className="w-4 h-4" />
                     </>
                   )}

@@ -54,7 +54,7 @@ const THEME_OPTIONS: { mode: ThemeMode; label: string; icon: typeof Sun; desc: s
   { mode: 'auto', label: 'Auto', icon: Laptop, desc: 'System settings appearance' },
 ]
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || ''
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || (import.meta.env.DEV ? 'http://127.0.0.1:8000' : '')
 
 interface CartItem {
   product: Product
@@ -1092,6 +1092,8 @@ export default function App() {
     }
 
     const params = new URLSearchParams(window.location.search)
+    const payment = params.get('payment')
+    const sessionId = params.get('session_id')
     const status = params.get('status')
     const tran_id = params.get('tran_id')
     const amount = params.get('amount')
@@ -1099,7 +1101,20 @@ export default function App() {
     const card_type = params.get('card_type')
     const bank_tran_id = params.get('bank_tran_id')
 
-    if (status === 'success' && tran_id) {
+    if (payment === 'success') {
+      setNotification(
+        sessionId
+          ? `🎉 Stripe Sandbox Payment Successful! Session: ${sessionId}`
+          : '🎉 Stripe Sandbox Payment Successful!'
+      )
+      setCart([])
+      setTimeout(() => setNotification(null), 8000)
+      window.history.replaceState({}, document.title, window.location.pathname)
+    } else if (payment === 'cancel') {
+      setNotification('⚠️ Stripe Checkout was cancelled.')
+      setTimeout(() => setNotification(null), 8000)
+      window.history.replaceState({}, document.title, window.location.pathname)
+    } else if (status === 'success' && tran_id) {
       setNotification(`🎉 SSLCommerz Payment Successful! TrxID: ${tran_id} (৳ ${amount || ''})`)
       setTimeout(() => setNotification(null), 8000)
       setActiveMemoData({
@@ -1339,6 +1354,54 @@ export default function App() {
     } catch (e) {
       console.error(e)
       alert('Failed to connect to SSLCommerz sandbox server')
+    }
+  }
+
+  // Direct Stripe Sandbox Checkout from Cart
+  const handleCartStripeCheckout = async () => {
+    if (cart.length === 0) return
+
+    if (!user) {
+      setIsCartOpen(false)
+      setShowAuthModal(true)
+      return
+    }
+
+    const primaryItem = cart[0].product
+    const totalAmount = totalCartAmount
+    const itemName =
+      cart.length === 1
+        ? primaryItem.title
+        : `${cart.length} Course(s) (${primaryItem.title} & more)`
+    const orderId = `EZ-${Date.now().toString(36).toUpperCase()}`
+    const amountMinor = Math.max(50, Math.round(totalAmount))
+
+    try {
+      setNotification('Connecting to Stripe Sandbox Checkout...')
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`
+      }
+
+      const response = await fetch(`${BACKEND_URL}/api/checkout/stripe`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          item_name: itemName,
+          amount_minor: amountMinor,
+          order_id: orderId,
+        }),
+      })
+
+      const data = await response.json()
+      if (response.ok && data.checkout_url) {
+        window.location.href = data.checkout_url
+      } else {
+        alert(data.detail || data.message || 'Unable to open Stripe Sandbox Checkout')
+      }
+    } catch (e) {
+      console.error(e)
+      alert('Failed to connect to Stripe sandbox server')
     }
   }
 
@@ -2559,6 +2622,14 @@ export default function App() {
                   >
                     <CreditCard className="w-4 h-4 text-amber-300" />
                     <span>{t.cartDrawer.payBtn}</span>
+                  </button>
+
+                  <button
+                    onClick={handleCartStripeCheckout}
+                    className="w-full py-3.5 rounded-full font-bold text-xs uppercase tracking-wider text-white bg-indigo-600 hover:bg-indigo-500 transition shadow-lg shadow-indigo-600/20 flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+                  >
+                    <CreditCard className="w-4 h-4 text-amber-300" />
+                    <span>Pay with Stripe (Sandbox)</span>
                   </button>
 
                   <p className="text-[10px] text-center text-slate-400">
