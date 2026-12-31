@@ -3,7 +3,7 @@ export type ProductType = 'PACKAGE' | 'SINGLE_TOOL'
 export type SubscriptionStatus = 'ACTIVE' | 'EXPIRED' | 'PENDING'
 export type PaymentMethod = 'SSLCOMMERZ' | 'STRIPE' | 'BKASH' | 'NAGAD' | 'ROCKET' | 'NEXUSPAY_DBBL'
 export type MemoType = 'FUND_TRANSFER' | 'BILL_PAYMENT'
-export type TransactionStatus = 'PENDING' | 'VERIFIED' | 'REJECTED'
+export type TransactionStatus = 'PENDING' | 'VERIFIED' | 'REJECTED' | 'email_mismatch_review' | 'EMAIL_MISMATCH_REVIEW' | 'REFUNDED'
 
 export interface User {
   id: string
@@ -61,15 +61,34 @@ export interface Transaction {
   product_id?: string
   product_title?: string
   amount_bdt: number
+  currency?: string
+  amount_minor?: number
   payment_method: PaymentMethod
   transaction_id: string
   sender_account?: string
   memo_type: MemoType
   status: TransactionStatus
+  payment_status?: string
+  stripe_session_id?: string
+  account_email?: string
+  mismatch_reason?: string
   created_at: string
   memo?: TransactionMemo
   user_email?: string
   customer_name?: string
+}
+
+export interface RevenueCurrencySummary {
+  currency: string
+  total_amount: number
+  order_count: number
+}
+
+export interface AdminRevenueSummary {
+  currencies: RevenueCurrencySummary[]
+  total_paid_orders: number
+  mismatch_review_count: number
+  refunded_count: number
 }
 
 export interface Subscription {

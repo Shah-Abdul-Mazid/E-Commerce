@@ -7,7 +7,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any
 from dotenv import load_dotenv
-from fastapi import FastAPI, Request, HTTPException, Query
+from fastapi import FastAPI, Request, HTTPException, Query, Depends
 from fastapi.responses import RedirectResponse, JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -17,7 +17,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from urllib.parse import urlparse
 from app.core.config import settings as app_settings
+from app.core.deps import get_current_user
 from app.main import ensure_db_initialized
+from app.schemas.all_schemas import UserResponse
 
 try:
     from sslcommerz_lib import SSLCOMMERZ
@@ -201,6 +203,8 @@ class StripeCheckoutRequest(BaseModel):
     item_name: str = Field(..., min_length=1, description="Course, bundle, or product name")
     amount_minor: int = Field(..., gt=0, description="Amount in minor currency units (e.g. cents)")
     order_id: Optional[str] = Field(default=None, description="Unique order identifier")
+    package_id: Optional[str] = Field(default=None, description="Package or product ID")
+    currency: str = Field(default="eur", description="ISO currency code (e.g. eur, usd, bdt)")
 
 
 # ==========================================
@@ -1241,82 +1245,276 @@ def _get_stripe_config() -> Dict[str, str]:
     }
 
 
-async def _mark_stripe_order_paid(session_obj: Dict[str, Any], order_id: str, business_tag: str) -> None:
-    """Mark a Stripe Checkout order as paid in memory and MongoDB Atlas (if configured)."""
-    session_id = session_obj.get("id") or ""
-    amount_total = session_obj.get("amount_total") or 0
-    currency = (session_obj.get("currency") or "eur").upper()
-    customer_details = session_obj.get("customer_details") or {}
-    customer_email = (customer_details.get("email") or session_obj.get("customer_email") or "").strip().lower()
-    customer_name = customer_details.get("name") or "Stripe Customer"
-
-    if order_id in orders_db:
-        orders_db[order_id].update(
+async def _activate_stripe_subscription(
+    db,
+    user_id: str,
+    customer_email: str,
+    package_id: str,
+    package_name: str,
+) -> None:
+    """Activate or extend a subscription in MongoDB for a verified Stripe payment."""
+    now_utc = datetime.utcnow()
+    sub_filter = (
+        {"user_id": user_id, "product_id": package_id, "status": "ACTIVE"}
+        if user_id
+        else {"customer_email": customer_email, "product_id": package_id, "status": "ACTIVE"}
+    )
+    existing_sub = await db["subscriptions"].find_one(sub_filter)
+    creds = (
+        f"Product: {package_name}\n"
+        f"Provider: {app_settings.PROJECT_NAME or 'Shopno Drishti Studio'}\n"
+        f"License Token: EZ-VIP-{uuid.uuid4().hex[:10].upper()}\n"
+        f"Authorized User: {customer_email}\n"
+        f"Access Status: ACTIVE • Stripe Verified"
+    )
+    if existing_sub:
+        new_end = existing_sub.get("end_date", now_utc) + timedelta(days=30)
+        await db["subscriptions"].update_one(
+            {"id": existing_sub["id"]},
             {
-                "status": "PAID",
-                "stripe_session_id": session_id,
-                "payment_status": session_obj.get("payment_status") or "paid",
-                "amount_minor": amount_total,
-                "currency": currency,
-                "business": business_tag,
-                "paid_at": datetime.now(timezone.utc).isoformat(),
-            }
+                "$set": {
+                    "end_date": new_end,
+                    "access_credentials": creds,
+                    "status": "ACTIVE",
+                    "product_title": package_name,
+                }
+            },
         )
     else:
+        await db["subscriptions"].insert_one(
+            {
+                "id": str(uuid.uuid4()),
+                "user_id": user_id,
+                "customer_email": customer_email,
+                "product_id": package_id,
+                "product_title": package_name,
+                "start_date": now_utc,
+                "end_date": now_utc + timedelta(days=30),
+                "status": "ACTIVE",
+                "access_credentials": creds,
+            }
+        )
+
+
+async def _process_stripe_checkout_session(
+    session_obj: Dict[str, Any],
+    business_tag: str,
+) -> Dict[str, Any]:
+    """
+    Idempotently process a Stripe checkout.session.completed object:
+    - Idempotent on stripe_session_id
+    - Matches authenticated user's email with session.customer_details.email (case-insensitive)
+    - Activates service if matched & paid; flags email_mismatch_review if mismatched
+    """
+    session_id = (session_obj.get("id") or "").strip()
+    metadata = session_obj.get("metadata") or {}
+    order_id = (
+        metadata.get("order_id")
+        or session_obj.get("client_reference_id")
+        or session_id
+        or f"STRIPE-{uuid.uuid4().hex[:8].upper()}"
+    )
+    amount_total = int(session_obj.get("amount_total") or 0)
+    currency = (metadata.get("currency") or session_obj.get("currency") or "eur").upper()
+    payment_status = (session_obj.get("payment_status") or "unpaid").strip().lower()
+    payment_intent = session_obj.get("payment_intent") or ""
+
+    customer_details = session_obj.get("customer_details") or {}
+    paid_email = (customer_details.get("email") or session_obj.get("customer_email") or "").strip().lower()
+    customer_name = customer_details.get("name") or "Stripe Customer"
+
+    user_id = (metadata.get("userId") or "").strip()
+    package_id = (metadata.get("packageId") or "").strip() or "stripe-package"
+    package_name = (metadata.get("packageName") or "").strip() or "Studio Package"
+    expected_email = (metadata.get("expected_email") or session_obj.get("customer_email") or "").strip().lower()
+
+    if not app_settings.MONGODB_URI:
+        is_match = bool(expected_email and paid_email and expected_email == paid_email)
+        order_status = "VERIFIED" if (is_match and payment_status == "paid") else (
+            "email_mismatch_review" if expected_email and paid_email and expected_email != paid_email else "PENDING"
+        )
         orders_db[order_id] = {
             "order_id": order_id,
-            "status": "PAID",
+            "status": order_status,
             "stripe_session_id": session_id,
-            "payment_status": session_obj.get("payment_status") or "paid",
+            "payment_status": payment_status,
             "amount_minor": amount_total,
             "currency": currency,
             "business": business_tag,
+            "customer_email": paid_email,
+            "account_email": expected_email,
             "paid_at": datetime.now(timezone.utc).isoformat(),
         }
+        return {"order_id": order_id, "order_status": order_status, "idempotent": False}
 
-    if not app_settings.MONGODB_URI:
-        logger.info("Stripe order %s marked PAID in memory (MongoDB URI not configured).", order_id)
-        return
+    from app.core.database import get_database
 
-    try:
-        from app.core.database import get_database
+    db = get_database()
+    now_utc = datetime.utcnow()
 
-        db = get_database()
-        now_utc = datetime.utcnow()
+    # Check idempotency by stripe_session_id
+    existing_trx = None
+    if session_id:
+        existing_trx = await db["transactions"].find_one({"stripe_session_id": session_id})
+    if not existing_trx:
         existing_trx = await db["transactions"].find_one({"order_id": order_id})
-        trx_uuid = (existing_trx.get("id") if existing_trx else None) or str(uuid.uuid4())
-        product_title = (existing_trx.get("product_title") if existing_trx else None) or "Stripe Sandbox Order"
 
-        await db["transactions"].update_one(
-            {"order_id": order_id},
-            {
-                "$set": {
-                    "id": trx_uuid,
-                    "order_id": order_id,
-                    "customer_email": customer_email or (existing_trx.get("customer_email") if existing_trx else ""),
-                    "customer_name": customer_name,
-                    "product_title": product_title,
-                    "amount_bdt": round(amount_total / 100.0, 2),
-                    "payment_method": "STRIPE",
-                    "transaction_id": session_id or order_id,
-                    "status": "VERIFIED",
-                    "stripe_session_id": session_id,
-                    "currency": currency,
-                    "business": business_tag,
-                    "updated_at": now_utc,
-                },
-                "$setOnInsert": {"created_at": now_utc},
+    if existing_trx and existing_trx.get("stripe_session_processed") == session_id and existing_trx.get("status") in (
+        "VERIFIED",
+        "email_mismatch_review",
+        "REFUNDED",
+    ):
+        logger.info("Idempotent skip: Stripe session %s already processed.", session_id)
+        return {
+            "order_id": existing_trx.get("order_id", order_id),
+            "order_status": existing_trx.get("status"),
+            "idempotent": True,
+            "mismatch_reason": existing_trx.get("mismatch_reason"),
+        }
+
+    # Resolve authenticated user email from DB if userId is present
+    if user_id:
+        user_doc = await db["users"].find_one({"id": user_id})
+        if user_doc:
+            expected_email = (user_doc.get("email") or expected_email).strip().lower()
+            if not customer_name or customer_name == "Stripe Customer":
+                customer_name = user_doc.get("full_name") or customer_name
+    elif existing_trx:
+        user_id = existing_trx.get("user_id") or ""
+        expected_email = expected_email or (existing_trx.get("account_email") or existing_trx.get("customer_email") or "").strip().lower()
+
+    if existing_trx:
+        package_id = existing_trx.get("product_id") or package_id
+        package_name = existing_trx.get("product_title") or package_name
+
+    # Email matching check (case-insensitive)
+    emails_match = False
+    mismatch_reason = None
+    if expected_email and paid_email:
+        emails_match = expected_email == paid_email
+        if not emails_match:
+            mismatch_reason = (
+                f"Authenticated account email ({expected_email}) does not match "
+                f"Stripe checkout email ({paid_email})."
+            )
+    elif paid_email and not expected_email:
+        expected_email = paid_email
+        emails_match = True
+
+    if emails_match and payment_status == "paid":
+        order_status = "VERIFIED"
+    elif expected_email and paid_email and not emails_match:
+        order_status = "email_mismatch_review"
+    else:
+        order_status = "PENDING"
+
+    trx_uuid = (existing_trx.get("id") if existing_trx else None) or str(uuid.uuid4())
+    filter_query = {"stripe_session_id": session_id} if (existing_trx and existing_trx.get("stripe_session_id")) else {"order_id": order_id}
+
+    await db["transactions"].update_one(
+        filter_query,
+        {
+            "$set": {
+                "id": trx_uuid,
+                "order_id": order_id,
+                "user_id": user_id,
+                "account_email": expected_email,
+                "customer_email": paid_email or expected_email,
+                "customer_name": customer_name,
+                "product_id": package_id,
+                "product_title": package_name,
+                "amount_bdt": round(amount_total / 100.0, 2),
+                "amount_minor": amount_total,
+                "currency": currency,
+                "payment_method": "STRIPE",
+                "payment_status": payment_status,
+                "transaction_id": session_id or order_id,
+                "stripe_session_id": session_id,
+                "stripe_payment_intent_id": payment_intent,
+                "stripe_session_processed": session_id,
+                "status": order_status,
+                "mismatch_reason": mismatch_reason,
+                "business": business_tag,
+                "updated_at": now_utc,
             },
-            upsert=True,
+            "$setOnInsert": {"created_at": now_utc, "memo_type": "BILL_PAYMENT"},
+        },
+        upsert=True,
+    )
+
+    if order_status == "VERIFIED":
+        await _activate_stripe_subscription(
+            db=db,
+            user_id=user_id,
+            customer_email=expected_email or paid_email,
+            package_id=package_id,
+            package_name=package_name,
         )
-        logger.info("Stripe order %s marked VERIFIED in MongoDB (session=%s).", order_id, session_id)
-    except Exception as db_err:
-        logger.warning("Stripe order %s paid, but MongoDB update skipped/failed: %s", order_id, db_err)
+        logger.info("Stripe session %s VERIFIED & service activated for %s.", session_id, expected_email)
+    elif order_status == "email_mismatch_review":
+        logger.warning(
+            "Stripe session %s flagged as email_mismatch_review: %s",
+            session_id,
+            mismatch_reason,
+        )
+
+    return {
+        "order_id": order_id,
+        "order_status": order_status,
+        "payment_status": payment_status,
+        "mismatch_reason": mismatch_reason,
+        "idempotent": False,
+    }
+
+
+async def _process_stripe_refund(charge_obj: Dict[str, Any]) -> Dict[str, Any]:
+    """Handle Stripe charge.refunded / refund events idempotently."""
+    payment_intent = (charge_obj.get("payment_intent") or "").strip()
+    is_full_refund = bool(charge_obj.get("refunded", True))
+    if not app_settings.MONGODB_URI or not payment_intent:
+        return {"updated": False}
+
+    from app.core.database import get_database
+
+    db = get_database()
+    trx_doc = await db["transactions"].find_one({"stripe_payment_intent_id": payment_intent})
+    if not trx_doc:
+        return {"updated": False}
+
+    now_utc = datetime.utcnow()
+    await db["transactions"].update_one(
+        {"id": trx_doc["id"]},
+        {
+            "$set": {
+                "status": "REFUNDED",
+                "payment_status": "refunded",
+                "refunded_at": now_utc,
+                "updated_at": now_utc,
+            }
+        },
+    )
+
+    if is_full_refund and trx_doc.get("user_id") and trx_doc.get("product_id"):
+        await db["subscriptions"].update_many(
+            {
+                "user_id": trx_doc["user_id"],
+                "product_id": trx_doc["product_id"],
+                "status": "ACTIVE",
+            },
+            {"$set": {"status": "EXPIRED", "updated_at": now_utc}},
+        )
+
+    logger.info("Stripe refund processed for payment_intent=%s (order=%s).", payment_intent, trx_doc.get("order_id"))
+    return {"updated": True, "order_id": trx_doc.get("order_id")}
 
 
 @app.post("/api/checkout/stripe")
-async def create_stripe_checkout_session(request: Request, payload: StripeCheckoutRequest):
-    """Create a Stripe Checkout Session in payment mode (EUR sandbox)."""
+async def create_stripe_checkout_session(
+    request: Request,
+    payload: StripeCheckoutRequest,
+    current_user: UserResponse = Depends(get_current_user),  # noqa: B008
+):
+    """Create an authenticated Stripe Checkout Session with customer_email & metadata."""
     if stripe is None:
         raise HTTPException(status_code=503, detail="Stripe SDK is not installed on the server.")
 
@@ -1328,20 +1526,27 @@ async def create_stripe_checkout_session(request: Request, payload: StripeChecko
 
     order_id = (payload.order_id or "").strip() or f"EZ-{uuid.uuid4().hex[:8].upper()}"
     raw_name = payload.item_name.strip()
-    product_name = raw_name if raw_name.startswith("[EZOPY] ") else f"[EZOPY] {raw_name}"
+    package_id = (payload.package_id or "").strip() or order_id
+    currency_lower = (payload.currency or "eur").strip().lower()
+    currency_upper = currency_lower.upper()
+    user_email = current_user.email.strip().lower()
 
     frontend_origin = _resolve_origin(request, FRONTEND_URL)
-    success_url = cfg["success_url"] or f"{frontend_origin}/?payment=success&session_id={{CHECKOUT_SESSION_ID}}"
-    cancel_url = cfg["cancel_url"] or f"{frontend_origin}/?payment=cancel"
+    success_url = (
+        cfg["success_url"]
+        or f"{frontend_origin}/client-portal?payment=success&session_id={{CHECKOUT_SESSION_ID}}"
+    )
+    cancel_url = cfg["cancel_url"] or f"{frontend_origin}/packages?payment=cancel"
 
     try:
         session = stripe.checkout.Session.create(
             mode="payment",
+            customer_email=user_email,
             line_items=[
                 {
                     "price_data": {
-                        "currency": "eur",
-                        "product_data": {"name": product_name},
+                        "currency": currency_lower,
+                        "product_data": {"name": raw_name},
                         "unit_amount": payload.amount_minor,
                     },
                     "quantity": 1,
@@ -1351,6 +1556,11 @@ async def create_stripe_checkout_session(request: Request, payload: StripeChecko
             metadata={
                 "business": cfg["business_tag"],
                 "order_id": order_id,
+                "userId": current_user.id,
+                "packageId": package_id,
+                "packageName": raw_name,
+                "currency": currency_upper,
+                "expected_email": user_email,
             },
             success_url=success_url,
             cancel_url=cancel_url,
@@ -1361,27 +1571,88 @@ async def create_stripe_checkout_session(request: Request, payload: StripeChecko
 
     orders_db[order_id] = {
         "order_id": order_id,
-        "item_name": product_name,
+        "item_name": raw_name,
         "amount_minor": payload.amount_minor,
-        "currency": "eur",
+        "currency": currency_upper,
         "stripe_session_id": session.id,
-        "status": "INITIATED",
+        "status": "PENDING",
         "business": cfg["business_tag"],
+        "user_id": current_user.id,
+        "account_email": user_email,
     }
+
+    if app_settings.MONGODB_URI:
+        try:
+            from app.core.database import get_database
+
+            db = get_database()
+            now_utc = datetime.utcnow()
+            await db["transactions"].update_one(
+                {"order_id": order_id},
+                {
+                    "$set": {
+                        "id": str(uuid.uuid4()),
+                        "order_id": order_id,
+                        "user_id": current_user.id,
+                        "account_email": user_email,
+                        "customer_email": user_email,
+                        "customer_name": current_user.full_name,
+                        "product_id": package_id,
+                        "product_title": raw_name,
+                        "amount_bdt": round(payload.amount_minor / 100.0, 2),
+                        "amount_minor": payload.amount_minor,
+                        "currency": currency_upper,
+                        "payment_method": "STRIPE",
+                        "payment_status": "unpaid",
+                        "transaction_id": session.id,
+                        "stripe_session_id": session.id,
+                        "memo_type": "BILL_PAYMENT",
+                        "status": "PENDING",
+                        "business": cfg["business_tag"],
+                        "created_at": now_utc,
+                        "updated_at": now_utc,
+                    }
+                },
+                upsert=True,
+            )
+        except Exception as db_err:
+            logger.warning("Could not pre-persist Stripe PENDING order %s: %s", order_id, db_err)
 
     return {
         "status": "SUCCESS",
         "checkout_url": session.url,
         "session_id": session.id,
         "order_id": order_id,
-        "currency": "eur",
+        "currency": currency_upper,
         "amount_minor": payload.amount_minor,
     }
 
 
+@app.get("/api/checkout/stripe/verify-session")
+async def verify_stripe_session(
+    session_id: str = Query(..., min_length=1),
+    current_user: UserResponse = Depends(get_current_user),  # noqa: B008
+):
+    """Retrieve a Stripe Checkout Session on return and idempotently verify/activate."""
+    if stripe is None:
+        raise HTTPException(status_code=503, detail="Stripe SDK is not installed on the server.")
+    cfg = _get_stripe_config()
+    if not cfg["secret_key"]:
+        raise HTTPException(status_code=503, detail="STRIPE_SECRET_KEY is not configured.")
+
+    stripe.api_key = cfg["secret_key"]
+    try:
+        session_obj = stripe.checkout.Session.retrieve(session_id)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Unable to retrieve Stripe session: {exc}")
+
+    result = await _process_stripe_checkout_session(dict(session_obj), cfg["business_tag"])
+    return {"status": "SUCCESS", **result}
+
+
 @app.post("/api/webhooks/stripe", include_in_schema=False)
 async def stripe_webhook(request: Request):
-    """Verify Stripe webhook signature and fulfill completed checkout sessions."""
+    """Verify Stripe webhook signature and fulfill/refund checkout sessions idempotently."""
     if stripe is None:
         raise HTTPException(status_code=503, detail="Stripe SDK is not installed on the server.")
 
@@ -1406,25 +1677,42 @@ async def stripe_webhook(request: Request):
         logger.warning("Stripe webhook signature verification failed: %s", exc)
         raise HTTPException(status_code=400, detail="Invalid Stripe webhook signature.")
 
+    event_id = event.get("id")
     event_type = event.get("type")
-    if event_type == "checkout.session.completed":
+
+    # Idempotency guard on Stripe event ID
+    if app_settings.MONGODB_URI and event_id:
+        try:
+            from app.core.database import get_database
+
+            db = get_database()
+            existing_evt = await db["stripe_webhook_events"].find_one({"event_id": event_id})
+            if existing_evt:
+                return {"status": "already_processed", "event_id": event_id, "event_type": event_type}
+            await db["stripe_webhook_events"].insert_one(
+                {"event_id": event_id, "event_type": event_type, "received_at": datetime.utcnow()}
+            )
+        except Exception as evt_err:
+            logger.debug("Stripe event idempotency log skipped/duplicate: %s", evt_err)
+
+    if event_type in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
         session_obj = (event.get("data") or {}).get("object") or {}
         metadata = session_obj.get("metadata") or {}
-        if metadata.get("business") != cfg["business_tag"]:
+        if metadata.get("business") and metadata.get("business") != cfg["business_tag"]:
             logger.info(
-                "Ignoring Stripe checkout.session.completed for mismatched business=%r",
+                "Ignoring Stripe %s for mismatched business=%r",
+                event_type,
                 metadata.get("business"),
             )
             return {"status": "ignored", "reason": "business tag mismatch"}
 
-        order_id = (
-            metadata.get("order_id")
-            or session_obj.get("client_reference_id")
-            or session_obj.get("id")
-            or f"STRIPE-{uuid.uuid4().hex[:8].upper()}"
-        )
-        await _mark_stripe_order_paid(session_obj, order_id, cfg["business_tag"])
-        return {"status": "success", "event_type": event_type, "order_id": order_id}
+        result = await _process_stripe_checkout_session(session_obj, cfg["business_tag"])
+        return {"status": "success", "event_type": event_type, **result}
+
+    if event_type == "charge.refunded":
+        charge_obj = (event.get("data") or {}).get("object") or {}
+        result = await _process_stripe_refund(charge_obj)
+        return {"status": "success", "event_type": event_type, **result}
 
     return {"status": "received", "event_type": event_type}
 

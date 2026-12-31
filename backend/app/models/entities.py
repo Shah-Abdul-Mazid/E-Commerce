@@ -20,6 +20,7 @@ class SubscriptionStatus(str, enum.Enum):
 
 class PaymentMethod(str, enum.Enum):
     SSLCOMMERZ = "SSLCOMMERZ"
+    STRIPE = "STRIPE"
     BKASH = "BKASH"
     NAGAD = "NAGAD"
     ROCKET = "ROCKET"
@@ -33,6 +34,8 @@ class TransactionStatus(str, enum.Enum):
     PENDING = "PENDING"
     VERIFIED = "VERIFIED"
     REJECTED = "REJECTED"
+    EMAIL_MISMATCH_REVIEW = "email_mismatch_review"
+    REFUNDED = "REFUNDED"
 
 class User(Base):
     __tablename__ = "users"

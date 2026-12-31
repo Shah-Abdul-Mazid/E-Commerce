@@ -17,11 +17,12 @@ interface Props {
   onSuccess: (token: string, user: UserType) => void
   onClose: () => void
   titlePrompt?: string
+  standalone?: boolean
 }
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || ''
 
-export const AuthModal: React.FC<Props> = ({ onSuccess, onClose, titlePrompt }) => {
+export const AuthModal: React.FC<Props> = ({ onSuccess, onClose, titlePrompt, standalone = false }) => {
   const [isRegister, setIsRegister] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -82,9 +83,8 @@ export const AuthModal: React.FC<Props> = ({ onSuccess, onClose, titlePrompt }) 
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-      <div className="relative w-full max-w-md bg-[#16122b] border border-purple-500/30 rounded-3xl p-6 sm:p-8 shadow-2xl overflow-hidden">
+  const cardContent = (
+    <div className="relative w-full max-w-md bg-[#16122b] border border-purple-500/30 rounded-3xl p-6 sm:p-8 shadow-2xl overflow-y-auto safe-area-modal">
         {/* Glow */}
         <div className="absolute top-0 right-0 -mr-16 -mt-16 w-40 h-40 bg-purple-600/20 rounded-full blur-3xl pointer-events-none"></div>
 
@@ -101,7 +101,8 @@ export const AuthModal: React.FC<Props> = ({ onSuccess, onClose, titlePrompt }) 
           </div>
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-slate-800/80 text-slate-400 hover:text-white flex items-center justify-center transition"
+            aria-label="Close authentication modal"
+            className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-800/80 text-slate-400 hover:text-white flex items-center justify-center transition cursor-pointer"
           >
             ✕
           </button>
@@ -216,7 +217,7 @@ export const AuthModal: React.FC<Props> = ({ onSuccess, onClose, titlePrompt }) 
           <button
             type="submit"
             disabled={loading}
-            className="w-full mt-2 py-3 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 transition shadow-lg shadow-purple-600/30 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            className="w-full mt-2 min-h-[44px] py-3 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 transition shadow-lg shadow-purple-600/30 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
           >
             {isRegister ? <UserPlus className="w-4 h-4" /> : <LogIn className="w-4 h-4" />}
             <span>{loading ? 'Processing...' : isRegister ? 'Create Account' : 'Sign In'}</span>
@@ -230,7 +231,7 @@ export const AuthModal: React.FC<Props> = ({ onSuccess, onClose, titlePrompt }) 
               setIsRegister(!isRegister)
               setError(null)
             }}
-            className="text-xs text-purple-400 hover:text-purple-300 font-semibold cursor-pointer"
+            className="min-h-[44px] px-3 text-xs text-purple-400 hover:text-purple-300 font-semibold cursor-pointer"
           >
             {isRegister
               ? 'Already registered? Sign in here'
@@ -238,6 +239,19 @@ export const AuthModal: React.FC<Props> = ({ onSuccess, onClose, titlePrompt }) 
           </button>
         </div>
       </div>
+  )
+
+  if (standalone) {
+    return (
+      <div className="min-h-[65dvh] flex items-center justify-center py-8 px-2">
+        {cardContent}
+      </div>
+    )
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+      {cardContent}
     </div>
   )
 }

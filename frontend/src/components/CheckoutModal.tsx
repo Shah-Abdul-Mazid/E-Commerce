@@ -155,15 +155,17 @@ export const CheckoutModal: React.FC<Props> = ({
 
   // Handler for Stripe Sandbox Checkout Redirect
   const handleStripeCheckout = async () => {
+    if (!token) {
+      onRequireLogin()
+      return
+    }
     setLoading(true)
     setError(null)
 
     try {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
-      }
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`
+        Authorization: `Bearer ${token}`,
       }
 
       const orderId = `EZ-${Date.now().toString(36).toUpperCase()}`
@@ -176,6 +178,8 @@ export const CheckoutModal: React.FC<Props> = ({
           item_name: product.title,
           amount_minor: amountMinor,
           order_id: orderId,
+          package_id: product.id,
+          currency: 'eur',
         }),
       })
 
@@ -242,8 +246,8 @@ export const CheckoutModal: React.FC<Props> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md overflow-y-auto">
-      <div className="relative w-full max-w-xl my-6 bg-[#16122b] border border-purple-500/20 rounded-3xl shadow-2xl overflow-hidden flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto">
+      <div className="relative w-full max-w-xl my-4 bg-[#16122b] border border-purple-500/20 rounded-3xl shadow-2xl overflow-hidden flex flex-col safe-area-modal overflow-y-auto">
         {/* Modal Header */}
         <div className="p-6 bg-gradient-to-r from-[#211b3d] to-[#16122b] border-b border-purple-500/20 flex items-center justify-between">
           <div>

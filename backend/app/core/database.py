@@ -46,6 +46,13 @@ async def init_mongodb_indexes(db: AsyncIOMotorDatabase) -> None:
     await db["transactions"].create_index("id", unique=True)
     await db["transactions"].create_index("order_id", unique=True)
     await db["transactions"].create_index("user_id")
+    await db["transactions"].create_index(
+        "stripe_session_id",
+        unique=True,
+        partialFilterExpression={"stripe_session_id": {"$type": "string"}},
+    )
+    await db["transactions"].create_index("stripe_payment_intent_id")
+    await db["stripe_webhook_events"].create_index("event_id", unique=True)
     await db["transaction_memos"].create_index("id", unique=True)
     await db["transaction_memos"].create_index("transaction_id", unique=True)
     await db["subscriptions"].create_index("id", unique=True)

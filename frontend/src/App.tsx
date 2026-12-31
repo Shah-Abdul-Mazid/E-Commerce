@@ -31,9 +31,10 @@ import {
   Lock,
   Headphones,
   RotateCcw,
+  Menu,
 } from 'lucide-react'
 
-import type { Product, Transaction, Subscription, User as UserType } from './types'
+import type { Product, Transaction, Subscription, User as UserType, AdminRevenueSummary } from './types'
 import { NexusPayMemoModal } from './components/NexusPayMemoModal'
 import { CheckoutModal } from './components/CheckoutModal'
 import { AuthModal } from './components/AuthModal'
@@ -979,6 +980,11 @@ export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [allTransactions, setAllTransactions] = useState<Transaction[]>([])
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
+  const [revenueSummary, setRevenueSummary] = useState<AdminRevenueSummary | null>(null)
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false)
+  const [authNextPath, setAuthNextPath] = useState<string | null>(null)
+  const [authPackageId, setAuthPackageId] = useState<string | null>(null)
+  const [dashboardInitialTab, setDashboardInitialTab] = useState<'subs' | 'history' | 'products' | 'orders' | undefined>(undefined)
 
   // E-Commerce UI State
   const [activeCategory, setActiveCategory] = useState<string>('Education') // Default to Education to highlight CSE courses!
@@ -1059,7 +1065,7 @@ export default function App() {
   }
 
   // Modal / Views
-  const [activeView, setActiveView] = useState<'store' | 'dashboard' | 'memo-generator'>('store')
+  const [activeView, setActiveView] = useState<'store' | 'dashboard' | 'memo-generator' | 'auth'>('store')
   const [selectedProductForCheckout, setSelectedProductForCheckout] = useState<Product | null>(null)
   const [activeMemoData, setActiveMemoData] = useState<any | null>(null)
   const [showAuthModal, setShowAuthModal] = useState(false)
@@ -1083,7 +1089,80 @@ export default function App() {
   const [generatorStudentId, setGeneratorStudentId] = useState('2022-1-60-019')
   const [generatorBiller, setGeneratorBiller] = useState(PROJECT_NAME)
 
-  // Load backend products, token user, and check SSLCommerz return query params
+  const navigateTo = (path: string, replace = false) => {
+    if (window.location.pathname + window.location.search !== path) {
+      if (replace) {
+        window.history.replaceState({}, document.title, path)
+      } else {
+        window.history.pushState({}, document.title, path)
+      }
+    }
+    syncRouteFromLocation(path)
+  }
+
+  const syncRouteFromLocation = (fullPath?: string) => {
+    const raw = fullPath ?? (window.location.pathname + window.location.search)
+    const [pathnamePart, searchPart] = raw.split('?')
+    const pathname = (pathnamePart || '/').replace(/\/+$/, '') || '/'
+    const params = new URLSearchParams(searchPart || '')
+    const pkgId = params.get('package')
+    const nextParam = params.get('next')
+
+    if (pkgId) {
+      setAuthPackageId(pkgId)
+      sessionStorage.setItem('ezopy_pending_package', pkgId)
+    }
+
+    if (pathname === '/packages') {
+      setActiveView('store')
+      setActiveCategory('Packages')
+      if (pkgId) {
+        const found = products.find((p) => p.id === pkgId)
+        if (found) {
+          setCart((prev) => (prev.some((i) => i.product.id === found.id) ? prev : [...prev, { product: found, quantity: 1 }]))
+          if (token || localStorage.getItem('ezopy_token')) {
+            setSelectedProductForCheckout(found)
+          } else {
+            setPendingCheckoutProduct(found)
+          }
+        }
+      }
+    } else if (pathname === '/client-portal') {
+      setDashboardInitialTab('subs')
+      if (token || localStorage.getItem('ezopy_token')) {
+        setActiveView('dashboard')
+      } else {
+        setAuthNextPath('/client-portal')
+        setActiveView('auth')
+      }
+    } else if (pathname === '/admin') {
+      setDashboardInitialTab('orders')
+      if (token || localStorage.getItem('ezopy_token')) {
+        setActiveView('dashboard')
+      } else {
+        setAuthNextPath('/admin')
+        setActiveView('auth')
+      }
+    } else if (pathname === '/auth') {
+      setAuthNextPath(nextParam || '/packages')
+      if (pkgId) setAuthPackageId(pkgId)
+      setActiveView('auth')
+    } else if (pathname === '/memo-generator') {
+      setActiveView('memo-generator')
+    } else {
+      setActiveView('store')
+    }
+  }
+
+  useEffect(() => {
+    syncRouteFromLocation()
+    const onPopState = () => syncRouteFromLocation()
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Load backend products, token user, and check Stripe / SSLCommerz return query params
   useEffect(() => {
     document.title = PROJECT_NAME
     fetchProducts()
@@ -1102,12 +1181,35 @@ export default function App() {
     const bank_tran_id = params.get('bank_tran_id')
 
     if (payment === 'success') {
-      setNotification(
-        sessionId
-          ? `🎉 Stripe Sandbox Payment Successful! Session: ${sessionId}`
-          : '🎉 Stripe Sandbox Payment Successful!'
-      )
       setCart([])
+      const activeToken = token || localStorage.getItem('ezopy_token')
+      if (sessionId && activeToken) {
+        fetch(`${BACKEND_URL}/api/checkout/stripe/verify-session?session_id=${encodeURIComponent(sessionId)}`, {
+          headers: { Authorization: `Bearer ${activeToken}` },
+        })
+          .then((r) => r.json())
+          .then((resData) => {
+            if (resData?.order_status === 'email_mismatch_review') {
+              setNotification(
+                '⚠️ Payment received, but your Stripe email differs from your account email. Flagged for admin review.'
+              )
+            } else {
+              setNotification(
+                `🎉 Stripe Payment Verified & Service Activated! Session: ${sessionId}`
+              )
+            }
+            refreshUserData(activeToken, user?.role === 'ADMIN')
+          })
+          .catch(() => {
+            setNotification(`🎉 Stripe Payment Completed! Session: ${sessionId}`)
+          })
+      } else {
+        setNotification(
+          sessionId
+            ? `🎉 Stripe Sandbox Payment Successful! Session: ${sessionId}`
+            : '🎉 Stripe Sandbox Payment Successful!'
+        )
+      }
       setTimeout(() => setNotification(null), 8000)
       window.history.replaceState({}, document.title, window.location.pathname)
     } else if (payment === 'cancel') {
@@ -1242,6 +1344,11 @@ export default function App() {
           headers: { Authorization: `Bearer ${authToken}` },
         })
         if (allRes.ok) setAllTransactions(await allRes.json())
+
+        const revRes = await fetch(`${BACKEND_URL}/api/v1/checkout/admin/revenue-summary`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+        })
+        if (revRes.ok) setRevenueSummary(await revRes.json())
       }
     } catch (err) {
       console.error('Error refreshing data', err)
@@ -1256,18 +1363,43 @@ export default function App() {
     setNotification(`Welcome back, ${newUser.full_name}!`)
     setTimeout(() => setNotification(null), 4000)
     refreshUserData(newToken, newUser.role === 'ADMIN')
-    // If user was trying to buy something before logging in, open checkout now
-    if (pendingCheckoutProduct) {
-      setSelectedProductForCheckout(pendingCheckoutProduct)
+
+    const savedPkgId = authPackageId || sessionStorage.getItem('ezopy_pending_package')
+    const targetProduct =
+      pendingCheckoutProduct ||
+      (savedPkgId ? products.find((p) => p.id === savedPkgId) || null : null)
+
+    if (targetProduct) {
+      setCart((prev) =>
+        prev.some((i) => i.product.id === targetProduct.id)
+          ? prev
+          : [...prev, { product: targetProduct, quantity: 1 }]
+      )
+      setSelectedProductForCheckout(targetProduct)
       setPendingCheckoutProduct(null)
+      setAuthPackageId(null)
+      sessionStorage.removeItem('ezopy_pending_package')
+    }
+
+    if (authNextPath) {
+      const dest = authNextPath
+      setAuthNextPath(null)
+      if (dest === '/admin' && newUser.role !== 'ADMIN') {
+        navigateTo('/client-portal', true)
+      } else {
+        navigateTo(dest, true)
+      }
+    } else if (activeView === 'auth') {
+      navigateTo('/packages', true)
     }
   }
 
   const handleLogout = () => {
     setToken(null)
     setUser(null)
+    setRevenueSummary(null)
     localStorage.removeItem('ezopy_token')
-    setActiveView('store')
+    navigateTo('/')
   }
 
   // Cart operations
@@ -1361,8 +1493,11 @@ export default function App() {
   const handleCartStripeCheckout = async () => {
     if (cart.length === 0) return
 
-    if (!user) {
+    if (!user || !token) {
       setIsCartOpen(false)
+      setPendingCheckoutProduct(cart[0].product)
+      setAuthPackageId(cart[0].product.id)
+      setAuthNextPath('/packages')
       setShowAuthModal(true)
       return
     }
@@ -1378,9 +1513,9 @@ export default function App() {
 
     try {
       setNotification('Connecting to Stripe Sandbox Checkout...')
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
       }
 
       const response = await fetch(`${BACKEND_URL}/api/checkout/stripe`, {
@@ -1390,6 +1525,8 @@ export default function App() {
           item_name: itemName,
           amount_minor: amountMinor,
           order_id: orderId,
+          package_id: primaryItem.id,
+          currency: 'eur',
         }),
       })
 
@@ -1702,47 +1839,57 @@ export default function App() {
       </div>
 
       {/* 2. MAIN HEADER NAVIGATION */}
-      <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#0d131f]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 shadow-xs transition-colors">
-        <div className="w-full max-w-[1700px] mx-auto px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4 lg:gap-8">
+      <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#0d131f]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 shadow-xs transition-colors safe-area-header">
+        <div className="w-full max-w-[1700px] mx-auto px-2 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-2 sm:gap-4 lg:gap-6">
+          {/* Mobile / Tablet Hamburger Menu Button */}
+          <button
+            type="button"
+            onClick={() => setIsMobileMenuOpen(true)}
+            aria-label="Open navigation menu"
+            className="lg:hidden min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center transition cursor-pointer flex-shrink-0"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+
           {/* Logo & Classy Tagline */}
           <div
-            onClick={() => setActiveView('store')}
-            className="flex items-center gap-3 cursor-pointer group flex-shrink-0"
+            onClick={() => navigateTo('/')}
+            className="flex items-center gap-2.5 sm:gap-3 cursor-pointer group min-w-0 flex-shrink"
           >
-            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700 shadow-md p-1.5 flex items-center justify-center group-hover:scale-105 transition-transform duration-200 overflow-hidden flex-shrink-0">
+            <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700 shadow-md p-1.5 flex items-center justify-center group-hover:scale-105 transition-transform duration-200 overflow-hidden flex-shrink-0">
               <img src={ezopyLogo} alt={PROJECT_NAME} className="w-full h-full object-contain" />
             </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-                <span className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white flex items-center uppercase">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap">
+                <span className="text-lg sm:text-2xl lg:text-3xl font-black tracking-tight text-slate-900 dark:text-white flex items-center uppercase truncate">
                   {PROJECT_NAME_FIRST}
                   {PROJECT_NAME_REST && (
-                    <span className="text-emerald-600 dark:text-emerald-400 ml-2 font-black">{PROJECT_NAME_REST}</span>
+                    <span className="text-emerald-600 dark:text-emerald-400 ml-1.5 sm:ml-2 font-black">{PROJECT_NAME_REST}</span>
                   )}
                 </span>
-                <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950/80 text-[#003d29] dark:text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
+                <span className="hidden xl:inline-block text-[10px] font-black uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950/80 text-[#003d29] dark:text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
                   {t.nav.academicHub}
                 </span>
-                <span className="text-[9px] font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 px-2 py-0.5 rounded-full border border-rose-200 dark:border-rose-800">
+                <span className="hidden 2xl:inline-block text-[9px] font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 px-2 py-0.5 rounded-full border border-rose-200 dark:border-rose-800">
                   {t.nav.specialEdition}
                 </span>
               </div>
-              <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+              <p className="hidden sm:block text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
                 {t.nav.dedication}
               </p>
             </div>
           </div>
 
-          {/* Center Navigation Links */}
-          <nav className="hidden lg:flex items-center gap-6 text-sm font-semibold text-slate-700 dark:text-slate-300">
+          {/* Center Navigation Links (Laptop / Desktop >= lg) */}
+          <nav className="hidden lg:flex items-center gap-5 text-sm font-semibold text-slate-700 dark:text-slate-300">
             <button
               onClick={() => {
-                setActiveView('store')
+                navigateTo('/')
                 setActiveCategory('Education')
               }}
-              className={`flex items-center gap-1.5 transition ${
-                activeCategory === 'Education'
-                  ? 'text-[#003d29] dark:text-emerald-400 font-black border-b-2 border-[#003d29] dark:border-emerald-400 pb-0.5'
+              className={`min-h-[44px] flex items-center gap-1.5 transition cursor-pointer ${
+                activeView === 'store' && activeCategory === 'Education'
+                  ? 'text-[#003d29] dark:text-emerald-400 font-black border-b-2 border-[#003d29] dark:border-emerald-400'
                   : 'hover:text-[#003d29] dark:hover:text-emerald-400'
               }`}
             >
@@ -1751,25 +1898,32 @@ export default function App() {
             </button>
             <button
               onClick={() => {
-                setActiveView('store')
-                setActiveCategory('AI Bundles')
+                navigateTo('/packages')
               }}
-              className={`hover:text-[#003d29] dark:hover:text-emerald-400 transition ${activeCategory === 'AI Bundles' ? 'text-[#003d29] dark:text-emerald-400 font-black border-b-2 border-[#003d29] dark:border-emerald-400 pb-0.5' : ''}`}
+              className={`min-h-[44px] flex items-center hover:text-[#003d29] dark:hover:text-emerald-400 transition cursor-pointer ${
+                activeView === 'store' && (activeCategory === 'Packages' || activeCategory === 'AI Bundles')
+                  ? 'text-[#003d29] dark:text-emerald-400 font-black border-b-2 border-[#003d29] dark:border-emerald-400'
+                  : ''
+              }`}
             >
               {t.nav.aiBundles}
             </button>
             <button
               onClick={() => {
-                setActiveView('store')
+                navigateTo('/')
                 setActiveCategory('Single Tools')
               }}
-              className={`hover:text-[#003d29] dark:hover:text-emerald-400 transition ${activeCategory === 'Single Tools' ? 'text-[#003d29] dark:text-emerald-400 font-black border-b-2 border-[#003d29] dark:border-emerald-400 pb-0.5' : ''}`}
+              className={`min-h-[44px] flex items-center hover:text-[#003d29] dark:hover:text-emerald-400 transition cursor-pointer ${
+                activeView === 'store' && activeCategory === 'Single Tools'
+                  ? 'text-[#003d29] dark:text-emerald-400 font-black border-b-2 border-[#003d29] dark:border-emerald-400'
+                  : ''
+              }`}
             >
               {t.nav.singleTools}
             </button>
             <button
-              onClick={() => setActiveView('memo-generator')}
-              className={`flex items-center gap-1.5 transition ${
+              onClick={() => navigateTo('/memo-generator')}
+              className={`min-h-[44px] flex items-center gap-1.5 transition cursor-pointer ${
                 activeView === 'memo-generator'
                   ? 'text-amber-800 dark:text-amber-300 font-bold'
                   : 'text-amber-700 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-300'
@@ -1780,8 +1934,12 @@ export default function App() {
             </button>
             {user && (
               <button
-                onClick={() => setActiveView('dashboard')}
-                className={`transition ${activeView === 'dashboard' ? 'text-emerald-700 dark:text-emerald-400 font-bold' : 'hover:text-emerald-700 dark:hover:text-emerald-400'}`}
+                onClick={() => navigateTo(user.role === 'ADMIN' ? '/admin' : '/client-portal')}
+                className={`min-h-[44px] flex items-center transition cursor-pointer ${
+                  activeView === 'dashboard'
+                    ? 'text-emerald-700 dark:text-emerald-400 font-bold'
+                    : 'hover:text-emerald-700 dark:hover:text-emerald-400'
+                }`}
               >
                 {t.nav.dashboard} {user.role === 'ADMIN' ? `⚡ ${t.nav.admin}` : ''}
               </button>
@@ -1876,16 +2034,164 @@ export default function App() {
         </div>
       </header>
 
+      {/* Mobile & Portrait Tablet Navigation Drawer */}
+      {isMobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <div
+            onClick={() => setIsMobileMenuOpen(false)}
+            className="absolute inset-0 bg-slate-950/70 backdrop-blur-xs"
+          />
+          <aside className="relative w-80 max-w-[85vw] bg-white dark:bg-[#0d131f] border-r border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col safe-area-drawer overflow-y-auto">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <img src={ezopyLogo} alt={PROJECT_NAME} className="w-9 h-9 rounded-xl object-contain bg-white p-1 border border-slate-200" />
+                <span className="font-black text-sm text-slate-900 dark:text-white uppercase tracking-tight">
+                  {PROJECT_NAME}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsMobileMenuOpen(false)}
+                aria-label="Close navigation menu"
+                className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Mobile Search */}
+            <div className="py-4">
+              <div className="relative">
+                <input
+                  type="text"
+                  placeholder={t.nav.searchPlaceholder}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full min-h-[44px] bg-slate-100 dark:bg-slate-900 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 rounded-xl pl-4 pr-10 py-2.5 text-xs font-medium focus:outline-none focus:border-emerald-500"
+                />
+                <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-3.5" />
+              </div>
+            </div>
+
+            <nav className="flex-1 space-y-1.5">
+              <button
+                onClick={() => {
+                  navigateTo('/packages')
+                  setIsMobileMenuOpen(false)
+                }}
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left text-sm font-bold text-slate-800 dark:text-slate-100 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-3 cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-emerald-500" />
+                <span>Packages & Bundles</span>
+              </button>
+              <button
+                onClick={() => {
+                  navigateTo('/')
+                  setActiveCategory('Education')
+                  setIsMobileMenuOpen(false)
+                }}
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left text-sm font-bold text-slate-800 dark:text-slate-100 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-3 cursor-pointer"
+              >
+                <BookOpen className="w-4 h-4 text-emerald-500" />
+                <span>{t.nav.cseCourses}</span>
+              </button>
+              <button
+                onClick={() => {
+                  navigateTo('/')
+                  setActiveCategory('Single Tools')
+                  setIsMobileMenuOpen(false)
+                }}
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left text-sm font-bold text-slate-800 dark:text-slate-100 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-3 cursor-pointer"
+              >
+                <Code className="w-4 h-4 text-purple-500" />
+                <span>{t.nav.singleTools}</span>
+              </button>
+              <button
+                onClick={() => {
+                  navigateTo('/memo-generator')
+                  setIsMobileMenuOpen(false)
+                }}
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left text-sm font-bold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-slate-800 flex items-center gap-3 cursor-pointer"
+              >
+                <FileText className="w-4 h-4 text-amber-500" />
+                <span>{t.nav.billMemo}</span>
+              </button>
+              <button
+                onClick={() => {
+                  navigateTo('/client-portal')
+                  setIsMobileMenuOpen(false)
+                }}
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left text-sm font-bold text-slate-800 dark:text-slate-100 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-3 cursor-pointer"
+              >
+                <User className="w-4 h-4 text-sky-500" />
+                <span>Client Portal</span>
+              </button>
+              {user?.role === 'ADMIN' && (
+                <button
+                  onClick={() => {
+                    navigateTo('/admin')
+                    setIsMobileMenuOpen(false)
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left text-sm font-bold text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-slate-800 flex items-center gap-3 cursor-pointer"
+                >
+                  <Crown className="w-4 h-4 text-purple-500" />
+                  <span>Admin Revenue & Orders</span>
+                </button>
+              )}
+            </nav>
+
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+              {user ? (
+                <button
+                  onClick={() => {
+                    handleLogout()
+                    setIsMobileMenuOpen(false)
+                  }}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold text-xs cursor-pointer"
+                >
+                  {t.nav.logout} ({user.full_name.split(' ')[0]})
+                </button>
+              ) : (
+                <button
+                  onClick={() => {
+                    setIsMobileMenuOpen(false)
+                    setAuthNextPath('/packages')
+                    setShowAuthModal(true)
+                  }}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#003d29] text-white font-bold text-xs cursor-pointer"
+                >
+                  Sign In / Create Account
+                </button>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
       {/* 3. MAIN CONTENT CONTAINER */}
-      <main className="flex-1 w-full max-w-[1700px] mx-auto px-4 sm:px-8 py-6 space-y-10">
-        {activeView === 'dashboard' && user ? (
+      <main className="flex-1 w-full max-w-[1700px] mx-auto px-3 sm:px-6 lg:px-8 py-6 space-y-10">
+        {activeView === 'auth' ? (
+          <AuthModal
+            standalone
+            onSuccess={handleLoginSuccess}
+            onClose={() => navigateTo(authNextPath || '/packages')}
+            titlePrompt={
+              pendingCheckoutProduct
+                ? `Sign in or create an account to book "${pendingCheckoutProduct.title}"`
+                : 'Sign in or create an account to continue to checkout'
+            }
+          />
+        ) : activeView === 'dashboard' && user ? (
           <DashboardView
+            key={dashboardInitialTab || 'default'}
             user={user}
             token={token!}
             transactions={transactions}
             subscriptions={subscriptions}
             allTransactions={allTransactions}
             products={products}
+            revenueSummary={revenueSummary}
+            initialTab={dashboardInitialTab}
             onRefresh={() => refreshUserData(token!, user.role === 'ADMIN')}
             onRefreshProducts={fetchProducts}
             onViewMemo={(trx) => setActiveMemoData({ memo: trx.memo, transaction: trx })}
@@ -2496,12 +2802,15 @@ export default function App() {
                           onClick={() => {
                             if (!user) {
                               setPendingCheckoutProduct(prod)
+                              setAuthPackageId(prod.id)
+                              setAuthNextPath('/packages')
+                              sessionStorage.setItem('ezopy_pending_package', prod.id)
                               setShowAuthModal(true)
                             } else {
                               setSelectedProductForCheckout(prod)
                             }
                           }}
-                          className="py-2.5 px-3 rounded-full font-bold text-xs text-white bg-[#003d29] hover:bg-[#002f20] transition shadow-md shadow-[#003d29]/20 active:scale-95 flex items-center justify-center gap-1 cursor-pointer"
+                          className="min-h-[44px] py-2.5 px-3 rounded-full font-bold text-xs text-white bg-[#003d29] hover:bg-[#002f20] transition shadow-md shadow-[#003d29]/20 active:scale-95 flex items-center justify-center gap-1 cursor-pointer"
                         >
                           <span>{t.cards.buyNow}</span>
                           <ArrowRight className="w-3 h-3 text-amber-300" />

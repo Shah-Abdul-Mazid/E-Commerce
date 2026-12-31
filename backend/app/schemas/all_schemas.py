@@ -133,11 +133,17 @@ class TransactionResponse(BaseModel):
     product_id: Optional[str]  # noqa: UP045
     product_title: Optional[str] = None  # noqa: UP045
     amount_bdt: float
+    currency: str = "BDT"
+    amount_minor: Optional[int] = None  # noqa: UP045
     payment_method: PaymentMethod
     transaction_id: str
     sender_account: Optional[str]  # noqa: UP045
     memo_type: MemoType
     status: TransactionStatus
+    payment_status: Optional[str] = None  # noqa: UP045
+    stripe_session_id: Optional[str] = None  # noqa: UP045
+    account_email: Optional[str] = None  # noqa: UP045
+    mismatch_reason: Optional[str] = None  # noqa: UP045
     created_at: datetime
     memo: Optional[TransactionMemoResponse] = None  # noqa: UP045
     user_email: Optional[str] = None  # noqa: UP045
@@ -145,6 +151,19 @@ class TransactionResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class RevenueCurrencySummary(BaseModel):
+    currency: str
+    total_amount: float
+    order_count: int
+
+
+class AdminRevenueSummaryResponse(BaseModel):
+    currencies: List[RevenueCurrencySummary]  # noqa: UP006
+    total_paid_orders: int
+    mismatch_review_count: int
+    refunded_count: int
 
 
 class SubscriptionResponse(BaseModel):

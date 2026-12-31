@@ -17,7 +17,7 @@ import {
   Zap,
   Crown,
 } from 'lucide-react'
-import type { User, Transaction, Subscription, Product, ProductType } from '../types'
+import type { User, Transaction, Subscription, Product, ProductType, AdminRevenueSummary } from '../types'
 import { PROJECT_NAME } from '../config/env'
 
 interface Props {
@@ -27,6 +27,8 @@ interface Props {
   subscriptions: Subscription[]
   allTransactions: Transaction[]
   products?: Product[]
+  revenueSummary?: AdminRevenueSummary | null
+  initialTab?: 'subs' | 'history' | 'products' | 'orders'
   onRefresh: () => void
   onRefreshProducts?: () => void
   onViewMemo: (trx: Transaction) => void
@@ -42,12 +44,15 @@ export const DashboardView: React.FC<Props> = ({
   subscriptions,
   allTransactions,
   products = [],
+  revenueSummary = null,
+  initialTab,
   onRefresh,
   onRefreshProducts,
   onViewMemo,
+  onUpdateStatus,
 }) => {
-  const [activeTab, setActiveTab] = useState<'subs' | 'history' | 'products'>(
-    user.role === 'ADMIN' ? 'products' : 'subs'
+  const [activeTab, setActiveTab] = useState<'subs' | 'history' | 'products' | 'orders'>(
+    initialTab || (user.role === 'ADMIN' ? 'orders' : 'subs')
   )
 
   // Product Management State
@@ -343,8 +348,22 @@ export const DashboardView: React.FC<Props> = ({
       <div className="flex border-b border-slate-800 gap-4 overflow-x-auto pb-1">
         {user.role === 'ADMIN' && (
           <button
+            onClick={() => setActiveTab('orders')}
+            className={`min-h-[44px] pb-3 px-1 text-xs font-bold transition flex items-center gap-2 border-b-2 cursor-pointer flex-shrink-0 ${
+              activeTab === 'orders'
+                ? 'border-emerald-500 text-emerald-400'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <DollarSign className="w-4 h-4 text-emerald-400" />
+            <span>Orders & Revenue ({allTransactions.length})</span>
+          </button>
+        )}
+
+        {user.role === 'ADMIN' && (
+          <button
             onClick={() => setActiveTab('products')}
-            className={`pb-3 text-xs font-bold transition flex items-center gap-2 border-b-2 cursor-pointer flex-shrink-0 ${
+            className={`min-h-[44px] pb-3 px-1 text-xs font-bold transition flex items-center gap-2 border-b-2 cursor-pointer flex-shrink-0 ${
               activeTab === 'products'
                 ? 'border-purple-500 text-purple-400'
                 : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -357,7 +376,7 @@ export const DashboardView: React.FC<Props> = ({
 
         <button
           onClick={() => setActiveTab('subs')}
-          className={`pb-3 text-xs font-bold transition flex items-center gap-2 border-b-2 cursor-pointer flex-shrink-0 ${
+          className={`min-h-[44px] pb-3 px-1 text-xs font-bold transition flex items-center gap-2 border-b-2 cursor-pointer flex-shrink-0 ${
             activeTab === 'subs'
               ? 'border-purple-500 text-purple-400'
               : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -369,7 +388,7 @@ export const DashboardView: React.FC<Props> = ({
 
         <button
           onClick={() => setActiveTab('history')}
-          className={`pb-3 text-xs font-bold transition flex items-center gap-2 border-b-2 cursor-pointer flex-shrink-0 ${
+          className={`min-h-[44px] pb-3 px-1 text-xs font-bold transition flex items-center gap-2 border-b-2 cursor-pointer flex-shrink-0 ${
             activeTab === 'history'
               ? 'border-purple-500 text-purple-400'
               : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -381,6 +400,238 @@ export const DashboardView: React.FC<Props> = ({
           </span>
         </button>
       </div>
+
+      {/* Tab 0: ADMIN ORDERS, PAYMENTS & TOTAL REVENUE */}
+      {activeTab === 'orders' && user.role === 'ADMIN' && (() => {
+        const computedByCurrency: Record<string, { total_amount: number; order_count: number }> = {}
+        let paidCount = 0
+        let mismatchCount = 0
+        let refundedCount = 0
+
+        for (const trx of allTransactions) {
+          const st = String(trx.status || '').toLowerCase()
+          const ps = String(trx.payment_status || '').toLowerCase()
+          if (st === 'email_mismatch_review') {
+            mismatchCount += 1
+            continue
+          }
+          if (st === 'refunded' || ps === 'refunded') {
+            refundedCount += 1
+            continue
+          }
+          if (st !== 'verified') continue
+          if (trx.payment_method === 'STRIPE' && ps && ps !== 'paid') continue
+          const curr = (trx.currency || 'BDT').toUpperCase()
+          if (!computedByCurrency[curr]) computedByCurrency[curr] = { total_amount: 0, order_count: 0 }
+          computedByCurrency[curr].total_amount += Number(trx.amount_bdt || 0)
+          computedByCurrency[curr].order_count += 1
+          paidCount += 1
+        }
+
+        const currencyCards = revenueSummary?.currencies?.length
+          ? revenueSummary.currencies
+          : Object.entries(computedByCurrency).map(([currency, v]) => ({
+              currency,
+              total_amount: Math.round(v.total_amount * 100) / 100,
+              order_count: v.order_count,
+            }))
+
+        const formatMoney = (amount: number, curr: string) => {
+          const c = (curr || 'BDT').toUpperCase()
+          if (c === 'BDT') return `৳ ${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+          if (c === 'EUR') return `€ ${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+          if (c === 'USD') return `$ ${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+          return `${c} ${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+        }
+
+        return (
+          <div className="space-y-6">
+            {/* Total Revenue Summary Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {currencyCards.length === 0 ? (
+                <div className="bg-[#16122b] border border-emerald-500/30 rounded-2xl p-5 shadow-lg">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                    Total Revenue (Paid)
+                  </span>
+                  <div className="text-2xl font-black text-white mt-1">৳ 0.00</div>
+                  <p className="text-[11px] text-slate-400 mt-1">Excludes unpaid & refunded orders</p>
+                </div>
+              ) : (
+                currencyCards.map((c) => (
+                  <div
+                    key={c.currency}
+                    className="bg-[#16122b] border border-emerald-500/30 rounded-2xl p-5 shadow-lg"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                        Total Revenue ({c.currency})
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                        {c.order_count} Paid
+                      </span>
+                    </div>
+                    <div className="text-2xl font-black text-white mt-1.5">
+                      {formatMoney(c.total_amount, c.currency)}
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-1">Excludes unpaid & refunded</p>
+                  </div>
+                ))
+              )}
+
+              <div className="bg-[#16122b] border border-amber-500/30 rounded-2xl p-5 shadow-lg">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+                  Email Mismatch Review
+                </span>
+                <div className="text-2xl font-black text-white mt-1.5">
+                  {revenueSummary?.mismatch_review_count ?? mismatchCount}
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">Requires admin resolution</p>
+              </div>
+
+              <div className="bg-[#16122b] border border-slate-700 rounded-2xl p-5 shadow-lg">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Paid / Refunded Orders
+                </span>
+                <div className="text-2xl font-black text-white mt-1.5">
+                  {revenueSummary?.total_paid_orders ?? paidCount}{' '}
+                  <span className="text-sm font-bold text-rose-400">
+                    / {revenueSummary?.refunded_count ?? refundedCount} refunded
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">Verified vs refunded sessions</p>
+              </div>
+            </div>
+
+            {/* Admin Orders & Payments Table */}
+            <div className="bg-[#16122b] border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
+              <div className="p-5 sm:p-6 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-base font-bold text-white">
+                    Admin Orders & Payments
+                  </h4>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Client, email, package, amount, currency, payment status, Stripe session ID, and email mismatch resolution.
+                  </p>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs min-w-[820px]">
+                  <thead className="bg-[#0d0b18] text-slate-400 font-bold uppercase tracking-wider border-b border-slate-800">
+                    <tr>
+                      <th className="p-4">Client</th>
+                      <th className="p-4">Email</th>
+                      <th className="p-4">Package</th>
+                      <th className="p-4">Amount & Currency</th>
+                      <th className="p-4">Payment Status</th>
+                      <th className="p-4">Stripe Session / Trx ID</th>
+                      <th className="p-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800 text-slate-300">
+                    {allTransactions.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="p-8 text-center text-slate-500">
+                          No orders recorded yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      allTransactions.map((trx) => {
+                        const stLower = String(trx.status || '').toLowerCase()
+                        const isMismatch = stLower === 'email_mismatch_review'
+                        const isRefunded = stLower === 'refunded'
+                        const isVerified = stLower === 'verified'
+                        const curr = (trx.currency || 'BDT').toUpperCase()
+                        return (
+                          <tr key={trx.id} className="hover:bg-slate-900/50 transition">
+                            <td className="p-4">
+                              <span className="font-bold text-white block">{trx.customer_name || 'Customer'}</span>
+                              <span className="text-[11px] font-mono text-slate-400">{trx.order_id}</span>
+                            </td>
+                            <td className="p-4 font-mono text-[11px]">
+                              <span className="text-amber-300 block">{trx.user_email || '—'}</span>
+                              {trx.account_email && trx.user_email && trx.account_email !== trx.user_email && (
+                                <span className="text-rose-400 block mt-0.5">
+                                  Account: {trx.account_email}
+                                </span>
+                              )}
+                            </td>
+                            <td className="p-4 font-semibold text-white">
+                              {trx.product_title || 'Package'}
+                              <span className="block text-[10px] text-purple-400">{trx.payment_method}</span>
+                            </td>
+                            <td className="p-4 font-black text-white">
+                              {formatMoney(Number(trx.amount_bdt || 0), curr)}{' '}
+                              <span className="text-[10px] font-mono text-slate-400">{curr}</span>
+                            </td>
+                            <td className="p-4">
+                              <span
+                                className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                                  isVerified
+                                    ? 'bg-emerald-500/20 text-emerald-400'
+                                    : isMismatch
+                                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                    : isRefunded
+                                    ? 'bg-slate-500/20 text-slate-300'
+                                    : stLower === 'rejected'
+                                    ? 'bg-rose-500/20 text-rose-400'
+                                    : 'bg-sky-500/20 text-sky-300'
+                                }`}
+                              >
+                                {trx.status}
+                              </span>
+                              {trx.payment_status && (
+                                <span className="block text-[10px] text-slate-400 mt-1 font-mono">
+                                  gateway: {trx.payment_status}
+                                </span>
+                              )}
+                              {trx.mismatch_reason && (
+                                <span className="block text-[10px] text-amber-300 mt-1 max-w-[220px]">
+                                  {trx.mismatch_reason}
+                                </span>
+                              )}
+                            </td>
+                            <td className="p-4 font-mono text-[11px] text-emerald-400 break-all max-w-[200px]">
+                              {trx.stripe_session_id || trx.transaction_id}
+                            </td>
+                            <td className="p-4 text-right">
+                              <div className="flex items-center justify-end gap-2 flex-wrap">
+                                {isMismatch && onUpdateStatus && (
+                                  <>
+                                    <button
+                                      onClick={() => onUpdateStatus(trx.id, 'VERIFIED')}
+                                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] transition cursor-pointer"
+                                    >
+                                      Approve & Activate
+                                    </button>
+                                    <button
+                                      onClick={() => onUpdateStatus(trx.id, 'REJECTED')}
+                                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-rose-600/30 hover:bg-rose-600 text-rose-300 hover:text-white font-bold text-[11px] transition cursor-pointer"
+                                    >
+                                      Reject
+                                    </button>
+                                  </>
+                                )}
+                                <button
+                                  onClick={() => onViewMemo(trx)}
+                                  className="min-h-[36px] px-3 py-1.5 rounded-lg bg-purple-600/20 hover:bg-purple-600 text-purple-300 hover:text-white transition font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <FileText className="w-3.5 h-3.5" />
+                                  <span>Slip</span>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Tab 4: ADMIN PRODUCT MANAGEMENT */}
       {activeTab === 'products' && user.role === 'ADMIN' && (
