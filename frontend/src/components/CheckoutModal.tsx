@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState } from 'react'
 import { ShieldCheck, AlertCircle, ExternalLink, Zap, CheckCircle2 } from 'lucide-react'
 import type { Product, PaymentMethod, MemoType, Transaction, User } from '../types'
 import { PROJECT_NAME } from '../config/env'
+import { errorMessage } from '../lib/errorMessage'
 
 interface Props {
   product: Product
@@ -36,13 +37,14 @@ export const CheckoutModal: React.FC<Props> = ({
   const [customerEmail, setCustomerEmail] = useState(user?.email || '')
   const [customerPhone, setCustomerPhone] = useState(user?.phone_number || '')
 
-  useEffect(() => {
-    if (user) {
-      if (user.full_name) setCustomerName(user.full_name)
-      if (user.email) setCustomerEmail(user.email)
-      if (user.phone_number) setCustomerPhone(user.phone_number)
-    }
-  }, [user])
+  // The profile can arrive after the modal opens. Keep draft fields the profile omits.
+  const [previousUser, setPreviousUser] = useState(user)
+  if (user !== previousUser) {
+    setPreviousUser(user)
+    if (user?.full_name) setCustomerName(user.full_name)
+    if (user?.email) setCustomerEmail(user.email)
+    if (user?.phone_number) setCustomerPhone(user.phone_number)
+  }
 
   const paymentGuides = {
     SSLCOMMERZ: {
@@ -146,9 +148,9 @@ export const CheckoutModal: React.FC<Props> = ({
       } else {
         throw new Error('No gateway redirection URL returned by SSLCommerz')
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error('SSLCommerz Error:', err)
-      setError(err.message || 'Failed to connect with SSLCommerz sandbox gateway')
+      setError(errorMessage(err, 'Failed to connect with SSLCommerz sandbox gateway'))
       setLoading(false)
     }
   }
@@ -189,9 +191,9 @@ export const CheckoutModal: React.FC<Props> = ({
       }
 
       window.location.href = data.checkout_url
-    } catch (err: any) {
+    } catch (err) {
       console.error('Stripe Checkout Error:', err)
-      setError(err.message || 'Failed to connect with Stripe sandbox gateway')
+      setError(errorMessage(err, 'Failed to connect with Stripe sandbox gateway'))
       setLoading(false)
     }
   }
@@ -238,8 +240,8 @@ export const CheckoutModal: React.FC<Props> = ({
       }
 
       onSuccess(data)
-    } catch (err: any) {
-      setError(err.message || 'An unexpected error occurred.')
+    } catch (err) {
+      setError(errorMessage(err, 'An unexpected error occurred.'))
     } finally {
       setLoading(false)
     }

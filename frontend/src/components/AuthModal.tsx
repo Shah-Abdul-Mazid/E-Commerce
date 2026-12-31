@@ -12,6 +12,14 @@ import {
 } from 'lucide-react'
 import type { User as UserType } from '../types'
 import { PROJECT_NAME } from '../config/env'
+import { errorMessage } from '../lib/errorMessage'
+
+interface AuthResponse {
+  access_token: string
+  user: UserType
+  detail?: string
+  message?: string
+}
 
 interface Props {
   onSuccess: (token: string, user: UserType) => void
@@ -50,7 +58,7 @@ export const AuthModal: React.FC<Props> = ({ onSuccess, onClose, titlePrompt, st
       })
 
       // Safely parse response — backend may return plain text on 500
-      let data: any = null
+      let data: AuthResponse | null
       const contentType = res.headers.get('content-type') || ''
       if (contentType.includes('application/json')) {
         data = await res.json()
@@ -69,15 +77,13 @@ export const AuthModal: React.FC<Props> = ({ onSuccess, onClose, titlePrompt, st
         }
       }
 
-      if (!res.ok) {
-        throw new Error(
-          (data && (data.detail || data.message)) || 'Authentication failed'
-        )
+      if (!res.ok || !data) {
+        throw new Error(data?.detail || data?.message || 'Authentication failed')
       }
 
       onSuccess(data.access_token, data.user)
-    } catch (err: any) {
-      setError(err.message || 'Network error. Please check your connection.')
+    } catch (err) {
+      setError(errorMessage(err, 'Network error. Please check your connection.'))
     } finally {
       setLoading(false)
     }

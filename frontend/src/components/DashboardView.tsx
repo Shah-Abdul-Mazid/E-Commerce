@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState } from 'react'
 import {
   Clock,
   FileText,
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import type { User, Transaction, Subscription, Product, ProductType, AdminRevenueSummary } from '../types'
 import { PROJECT_NAME } from '../config/env'
+import { errorMessage } from '../lib/errorMessage'
 
 interface Props {
   user: User
@@ -43,7 +44,7 @@ export const DashboardView: React.FC<Props> = ({
   transactions,
   subscriptions,
   allTransactions,
-  products = [],
+  products,
   revenueSummary = null,
   initialTab,
   onRefresh,
@@ -56,7 +57,13 @@ export const DashboardView: React.FC<Props> = ({
   )
 
   // Product Management State
-  const [localProducts, setLocalProducts] = useState<Product[]>(products)
+  const [localProducts, setLocalProducts] = useState<Product[]>(products ?? [])
+  const [previousProducts, setPreviousProducts] = useState(products)
+  // Keep local edits while the parent refreshes an empty or missing list.
+  if (products !== previousProducts) {
+    setPreviousProducts(products)
+    if (products?.length) setLocalProducts(products)
+  }
   const [searchQuery, setSearchQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'PACKAGE' | 'SINGLE_TOOL'>('ALL')
 
@@ -82,13 +89,6 @@ export const DashboardView: React.FC<Props> = ({
   // Delete Confirmation State
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null)
   const [deleteLoading, setDeleteLoading] = useState(false)
-
-  // Sync when parent products change
-  useEffect(() => {
-    if (products && products.length > 0) {
-      setLocalProducts(products)
-    }
-  }, [products])
 
   const renderProductIcon = (iconName?: string) => {
     switch (iconName) {
@@ -211,8 +211,8 @@ export const DashboardView: React.FC<Props> = ({
 
       setIsEditModalOpen(false)
       onRefreshProducts?.()
-    } catch (err: any) {
-      setFormError(err.message || 'Operation failed')
+    } catch (err) {
+      setFormError(errorMessage(err, 'Operation failed'))
     } finally {
       setFormLoading(false)
     }
@@ -264,8 +264,8 @@ export const DashboardView: React.FC<Props> = ({
       )
       setQuickPriceProduct(null)
       onRefreshProducts?.()
-    } catch (err: any) {
-      alert(err.message || 'Could not update price')
+    } catch (err) {
+      alert(errorMessage(err, 'Could not update price'))
     } finally {
       setQuickPriceLoading(false)
     }
@@ -287,8 +287,8 @@ export const DashboardView: React.FC<Props> = ({
       setLocalProducts((prev) => prev.filter((p) => p.id !== deletingProduct.id))
       setDeletingProduct(null)
       onRefreshProducts?.()
-    } catch (err: any) {
-      alert(err.message || 'Could not delete product')
+    } catch (err) {
+      alert(errorMessage(err, 'Could not delete product'))
     } finally {
       setDeleteLoading(false)
     }

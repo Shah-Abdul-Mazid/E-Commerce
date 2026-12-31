@@ -12,9 +12,10 @@ interface UtilityProps {
 }
 
 export function UtilityStrip({ language, onLanguage, onExplore }: UtilityProps) {
-  const { mode, dark, prefersDark, setMode } = useTheme()
-  const Icon = mode === 'auto' ? Monitor : dark ? Moon : Sun
-  const appearance = dark ? 'Night' : 'Light'
+  const { mode, systemMode, setMode } = useTheme()
+  const Icon = mode === 'auto' ? Monitor : mode === 'night' ? Moon : Sun
+  const autoLabel = systemMode === 'night' ? 'Auto (Night)' : 'Auto (Light)'
+  const appearance = mode === 'auto' ? autoLabel : mode === 'night' ? 'Night' : 'Light'
   const t = translations[language.code].topBar
   const firstNumber = useRef<HTMLAnchorElement>(null)
   const phoneButton = useRef<HTMLButtonElement>(null)
@@ -54,11 +55,11 @@ export function UtilityStrip({ language, onLanguage, onExplore }: UtilityProps) 
           </span>
           <label className="relative flex h-10 items-center gap-1.5 focus-within:ring-2 focus-within:ring-emerald-200">
             <Icon size={15} className="text-emerald-200" />
-            <span>{mode === 'auto' ? `Auto (${appearance})` : appearance}</span>
+            <span>{appearance}</span>
             <ChevronDown size={13} />
             <select aria-label="Theme" value={mode} className="absolute inset-0 size-full text-base opacity-0"
               onChange={event => setMode(event.target.value as typeof mode)}>
-              <option value="auto">Auto ({prefersDark ? 'Night' : 'Light'})</option>
+              <option value="auto">{autoLabel}</option>
               <option value="light">Light</option>
               <option value="night">Night</option>
             </select>

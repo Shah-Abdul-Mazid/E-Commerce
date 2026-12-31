@@ -102,7 +102,7 @@ for (const [width, height] of sizes) {
         await expect(nav.getByRole('button')).toHaveText(links)
         expect(await nav.getByRole('button').evaluateAll(rows => rows.every(row => row.clientHeight >= 48))).toBe(true)
         const active = nav.locator('[aria-current="page"]')
-        await expect(active).toHaveText('B.Sc. CSE Courses')
+        await expect(active).toHaveText('Packages & Bundles')
         await expect(active).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
         const cta = dialog.getByText('Sign In / Create Account')
         await expect(cta).toBeInViewport({ ratio: 1 })
@@ -121,7 +121,7 @@ for (const [width, height] of sizes) {
       } else {
         const nav = page.getByRole('navigation', { name: 'Main navigation' })
         await expect(nav.getByRole('button')).toHaveText(links)
-        await expect(nav.locator('[aria-current="page"]')).toHaveText('B.Sc. CSE Courses')
+        await expect(nav.locator('[aria-current="page"]')).toHaveText('Packages & Bundles')
       }
 
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
@@ -145,17 +145,78 @@ for (const [width, height] of sizes) {
   }
 }
 
+test('home and packages open the same bundle catalog and courses remain accessible', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const heading = page.getByRole('heading', { level: 1 })
+  const current = page.locator('header [aria-current="page"]')
+  const cards = page.locator('#products-grid-section h3')
+  await load(page)
+  await expect(heading).toHaveText('Packages & Bundles')
+  await expect(current).toHaveText('Packages & Bundles')
+  await expect(page.getByRole('button', { name: /Packages & Bundles/, pressed: true })).toBeVisible()
+  await expect(cards.first()).toHaveText('Standard AI Research Pack')
+  const packages = await cards.allTextContents()
+  for (const path of ['/packages', '/home', '/home/']) {
+    await page.goto(path)
+    await expect(heading).toHaveText('Packages & Bundles')
+    await expect(current).toHaveText('Packages & Bundles')
+    await expect(cards).toHaveText(packages)
+  }
+  await page.getByRole('button', { name: 'View packages', exact: true }).click()
+  await expect(cards.first()).toBeInViewport()
+  await page.locator('header').getByText('B.Sc. CSE Courses').click()
+  await expect(current).toHaveText('B.Sc. CSE Courses')
+  await expect(heading).toContainText('Computer Science')
+  await page.locator('header').getByRole('button', { name: /EZOPY TECH MART/ }).click()
+  await expect(heading).toHaveText('Packages & Bundles')
+  await expect(cards).toHaveText(packages)
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0)
+})
+
+async function expectAuto(page: Page, scheme: 'light' | 'dark') {
+  const label = scheme === 'dark' ? 'Auto (Night)' : 'Auto (Light)'
+  await expect(theme(page)).toHaveValue('auto')
+  await expect(theme(page).locator('option:checked')).toHaveText(label)
+  await expect(page.locator('label span').filter({ hasText: label })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', scheme)
+  await expect(page.locator('html')).toHaveCSS('color-scheme', scheme)
+  await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('dark')))
+    .toBe(scheme === 'dark')
+}
+
+test('Auto starts in Light on light devices and follows changes in both directions', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await load(page)
+  await expectAuto(page, 'light')
+  const preview = page.locator('#products-grid-section .bg-linear-to-tr').first()
+  const lightGradient = await preview.evaluate(el => getComputedStyle(el).backgroundImage)
+  expect(lightGradient).toContain('linear-gradient')
+  await page.screenshot({ path: 'layout-evidence/after/home-auto-light.png', animations: 'disabled' })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expectAuto(page, 'dark')
+  await expect(preview).not.toHaveCSS('background-image', lightGradient)
+  await page.screenshot({ path: 'layout-evidence/after/home-auto-night.png', animations: 'disabled' })
+  await theme(page).selectOption('night')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(theme(page)).toHaveValue('night')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await theme(page).selectOption('auto')
+  await expectAuto(page, 'light')
+  await expect(preview).toHaveCSS('background-image', lightGradient)
+  await page.reload()
+  await expectAuto(page, 'light')
+})
+
 test('Auto, persistence, live OS preferences and two-tab sync', async ({ page, context }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   await load(page)
   const root = page.locator('html')
-  await expect(theme(page)).toHaveValue('auto')
-  await expect(root).toHaveAttribute('data-theme', 'dark')
-  await expect(page.locator('label span').filter({ hasText: 'Auto (Night)' })).toBeVisible()
+  await expectAuto(page, 'dark')
   const second = await context.newPage()
   await load(second)
   await page.emulateMedia({ colorScheme: 'light' })
-  await expect(root).toHaveAttribute('data-theme', 'light')
+  await expectAuto(page, 'light')
   await theme(page).selectOption('night')
   await expect(second.locator('html')).toHaveClass(/dark/)
   await expect(theme(second)).toHaveValue('night')
@@ -166,8 +227,7 @@ test('Auto, persistence, live OS preferences and two-tab sync', async ({ page, c
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(root).toHaveAttribute('data-theme', 'light')
   await second.evaluate(() => localStorage.removeItem('ezopy_theme'))
-  await expect(theme(page)).toHaveValue('auto')
-  await expect(root).toHaveAttribute('data-theme', 'dark')
+  await expectAuto(page, 'dark')
 })
 
 test('pre-paint theme applies with the React bundle blocked', async ({ page }) => {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useEffectEvent } from 'react'
 import {
   ShoppingCart,
   Heart,
@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   User,
+  ArrowDown,
   ArrowRight,
   ShieldCheck,
   X,
@@ -17,6 +18,7 @@ import {
   CreditCard,
   Crown,
   Laptop,
+  Package,
   GraduationCap,
   PenTool,
   BookOpen,
@@ -45,6 +47,11 @@ const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || (import.meta.env.DEV ? '
 interface CartItem {
   product: Product
   quantity: number
+}
+
+interface ActiveMemo {
+  memo: Transaction['memo']
+  transaction: Partial<Transaction>
 }
 
 interface ExtendedProduct extends Product {
@@ -972,7 +979,8 @@ export default function App() {
   const [dashboardInitialTab, setDashboardInitialTab] = useState<'subs' | 'history' | 'products' | 'orders' | undefined>(undefined)
 
   // E-Commerce UI State
-  const [activeCategory, setActiveCategory] = useState<string>('Education') // Default to Education to highlight CSE courses!
+  const [activeCategory, setActiveCategory] = useState('Packages')
+  const showingPackages = activeCategory === 'Packages' || activeCategory === 'AI Bundles'
   const [selectedYear, setSelectedYear] = useState<string>('All')
   const [educationViewMode, setEducationViewMode] = useState<'accordion' | 'grid'>('accordion')
   const [expandedCoreCourse, setExpandedCoreCourse] = useState<string | null>('CSE400')
@@ -1002,7 +1010,7 @@ export default function App() {
   // Modal / Views
   const [activeView, setActiveView] = useState<'store' | 'dashboard' | 'memo-generator' | 'auth'>('store')
   const [selectedProductForCheckout, setSelectedProductForCheckout] = useState<Product | null>(null)
-  const [activeMemoData, setActiveMemoData] = useState<any | null>(null)
+  const [activeMemoData, setActiveMemoData] = useState<ActiveMemo | null>(null)
   const [showAuthModal, setShowAuthModal] = useState(false)
   const [pendingCheckoutProduct, setPendingCheckoutProduct] = useState<Product | null>(null)
   const [notification, setNotification] = useState<string | null>(null)
@@ -1086,146 +1094,31 @@ export default function App() {
       setActiveView('memo-generator')
     } else {
       setActiveView('store')
+      if (pathname === '/' || pathname === '/home') setActiveCategory('Packages')
     }
   }
 
+  const onLocationChange = useEffectEvent(() => syncRouteFromLocation())
   useEffect(() => {
-    syncRouteFromLocation()
+    onLocationChange()
     const onPopState = () => {
       setIsMobileMenuOpen(false)
-      syncRouteFromLocation()
+      onLocationChange()
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-
-  // Load backend products, token user, and check Stripe / SSLCommerz return query params
-  useEffect(() => {
-    fetchProducts()
-    if (token) {
-      fetchCurrentUser(token)
-    }
-
-    const params = new URLSearchParams(window.location.search)
-    const payment = params.get('payment')
-    const sessionId = params.get('session_id')
-    const status = params.get('status')
-    const tran_id = params.get('tran_id')
-    const amount = params.get('amount')
-    const val_id = params.get('val_id')
-    const card_type = params.get('card_type')
-    const bank_tran_id = params.get('bank_tran_id')
-
-    if (payment === 'success') {
-      setCart([])
-      const activeToken = token || localStorage.getItem('ezopy_token')
-      if (sessionId && activeToken) {
-        fetch(`${BACKEND_URL}/api/checkout/stripe/verify-session?session_id=${encodeURIComponent(sessionId)}`, {
-          headers: { Authorization: `Bearer ${activeToken}` },
-        })
-          .then((r) => r.json())
-          .then((resData) => {
-            if (resData?.order_status === 'email_mismatch_review') {
-              setNotification(
-                '⚠️ Payment received, but your Stripe email differs from your account email. Flagged for admin review.'
-              )
-            } else {
-              setNotification(
-                `🎉 Stripe Payment Verified & Service Activated! Session: ${sessionId}`
-              )
-            }
-            refreshUserData(activeToken, user?.role === 'ADMIN')
-          })
-          .catch(() => {
-            setNotification(`🎉 Stripe Payment Completed! Session: ${sessionId}`)
-          })
-      } else {
-        setNotification(
-          sessionId
-            ? `🎉 Stripe Sandbox Payment Successful! Session: ${sessionId}`
-            : '🎉 Stripe Sandbox Payment Successful!'
-        )
-      }
-      setTimeout(() => setNotification(null), 8000)
-      window.history.replaceState({}, document.title, window.location.pathname)
-    } else if (payment === 'cancel') {
-      setNotification('⚠️ Stripe Checkout was cancelled.')
-      setTimeout(() => setNotification(null), 8000)
-      window.history.replaceState({}, document.title, window.location.pathname)
-    } else if (status === 'success' && tran_id) {
-      setNotification(`🎉 SSLCommerz Payment Successful! TrxID: ${tran_id} (৳ ${amount || ''})`)
-      setTimeout(() => setNotification(null), 8000)
-      setActiveMemoData({
-        memo: {
-          id: tran_id,
-          transaction_id: tran_id,
-          memo_type: 'BILL_PAYMENT',
-          receiver_name: PROJECT_NAME,
-          receiver_bank: 'Dutch-Bangla Bank PLC',
-          receiver_account: '107.110.198425',
-          sender_card_type: card_type || 'VISA / MASTER / MFS',
-          sender_card_number: 'SSL-GATEWAY-CARD',
-          nexus_pay_id: val_id ? `VAL-${val_id.slice(-6)}` : 'SSL-VERIFIED',
-          biller_name: PROJECT_NAME,
-          biller_code: '8810',
-          student_id: '2022-1-60-019',
-          fee_bdt: 0.0,
-          formatted_timestamp: new Date().toLocaleString(),
-          raw_reference: tran_id,
-        },
-        transaction: {
-          transaction_id: tran_id,
-          amount_bdt: parseFloat(amount || '599'),
-          status: 'VERIFIED',
-        },
-      })
-
-      // Sync transaction & activate subscription in backend with fallback
-      const activeToken = token || localStorage.getItem('ezopy_token')
-      if (activeToken) {
-        fetch(`${BACKEND_URL}/api/v1/checkout/sync-ssl-order`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${activeToken}`,
-          },
-          body: JSON.stringify({
-            tran_id,
-            val_id,
-            amount: parseFloat(amount || '0'),
-            card_type,
-            bank_tran_id,
-          }),
-        })
-          .then(() => {
-            refreshUserData(activeToken, user?.role === 'ADMIN')
-          })
-          .catch((e) => console.error('Failed to sync SSL order:', e))
-      }
-
-      window.history.replaceState({}, document.title, window.location.pathname)
-    } else if (status === 'failed') {
-      setNotification(`❌ SSLCommerz payment was rejected or failed.`)
-      setTimeout(() => setNotification(null), 8000)
-      window.history.replaceState({}, document.title, window.location.pathname)
-    } else if (status === 'cancelled') {
-      setNotification(`⚠️ Payment was cancelled on the SSLCommerz gateway.`)
-      setTimeout(() => setNotification(null), 8000)
-      window.history.replaceState({}, document.title, window.location.pathname)
-    }
-  }, [token])
 
   const fetchProducts = async () => {
     try {
       const res = await fetch(`${BACKEND_URL}/api/v1/products`)
       if (res.ok) {
-        const apiData = await res.json()
+        const apiData: ExtendedProduct[] = await res.json()
         if (Array.isArray(apiData) && apiData.length > 0) {
           // Merge API data with the CSE courses catalog cleanly so courses are always present!
-          const apiIds = new Set(apiData.map((x: any) => x.id))
+          const apiIds = new Set(apiData.map((item) => item.id))
           const cseOnly = defaultCatalog.filter((c) => !apiIds.has(c.id))
-          const mergedApi = apiData.map((item: any, idx: number) => ({
+          const mergedApi = apiData.map((item, idx) => ({
             ...item,
             rating: 4.8 + ((idx * 3) % 3) / 10,
             reviewsCount: 110 + (idx * 27),
@@ -1338,6 +1231,133 @@ export default function App() {
     localStorage.removeItem('ezopy_token')
     navigateTo('/')
   }
+
+  // Only a session change should reload data and consume gateway return parameters.
+  // Read the current user and callbacks without reprocessing a return on profile updates.
+  const onSessionChange = useEffectEvent((sessionToken: string | null) => {
+    fetchProducts()
+    if (sessionToken) {
+      fetchCurrentUser(sessionToken)
+    }
+
+    const params = new URLSearchParams(window.location.search)
+    const payment = params.get('payment')
+    const sessionId = params.get('session_id')
+    const status = params.get('status')
+    const tran_id = params.get('tran_id')
+    const amount = params.get('amount')
+    const val_id = params.get('val_id')
+    const card_type = params.get('card_type')
+    const bank_tran_id = params.get('bank_tran_id')
+
+    if (payment === 'success') {
+      setCart([])
+      const activeToken = sessionToken || localStorage.getItem('ezopy_token')
+      if (sessionId && activeToken) {
+        fetch(`${BACKEND_URL}/api/checkout/stripe/verify-session?session_id=${encodeURIComponent(sessionId)}`, {
+          headers: { Authorization: `Bearer ${activeToken}` },
+        })
+          .then((r) => r.json())
+          .then((resData) => {
+            if (resData?.order_status === 'email_mismatch_review') {
+              setNotification(
+                '⚠️ Payment received, but your Stripe email differs from your account email. Flagged for admin review.'
+              )
+            } else {
+              setNotification(
+                `🎉 Stripe Payment Verified & Service Activated! Session: ${sessionId}`
+              )
+            }
+            refreshUserData(activeToken, user?.role === 'ADMIN')
+          })
+          .catch(() => {
+            setNotification(`🎉 Stripe Payment Completed! Session: ${sessionId}`)
+          })
+      } else {
+        setNotification(
+          sessionId
+            ? `🎉 Stripe Sandbox Payment Successful! Session: ${sessionId}`
+            : '🎉 Stripe Sandbox Payment Successful!'
+        )
+      }
+      setTimeout(() => setNotification(null), 8000)
+      window.history.replaceState({}, document.title, window.location.pathname)
+    } else if (payment === 'cancel') {
+      setNotification('⚠️ Stripe Checkout was cancelled.')
+      setTimeout(() => setNotification(null), 8000)
+      window.history.replaceState({}, document.title, window.location.pathname)
+    } else if (status === 'success' && tran_id) {
+      setNotification(`🎉 SSLCommerz Payment Successful! TrxID: ${tran_id} (৳ ${amount || ''})`)
+      setTimeout(() => setNotification(null), 8000)
+      setActiveMemoData({
+        memo: {
+          id: tran_id,
+          transaction_id: tran_id,
+          memo_type: 'BILL_PAYMENT',
+          receiver_name: PROJECT_NAME,
+          receiver_bank: 'Dutch-Bangla Bank PLC',
+          receiver_account: '107.110.198425',
+          sender_card_type: card_type || 'VISA / MASTER / MFS',
+          sender_card_number: 'SSL-GATEWAY-CARD',
+          nexus_pay_id: val_id ? `VAL-${val_id.slice(-6)}` : 'SSL-VERIFIED',
+          biller_name: PROJECT_NAME,
+          biller_code: '8810',
+          student_id: '2022-1-60-019',
+          fee_bdt: 0.0,
+          formatted_timestamp: new Date().toLocaleString(),
+          raw_reference: tran_id,
+        },
+        transaction: {
+          transaction_id: tran_id,
+          amount_bdt: parseFloat(amount || '599'),
+          status: 'VERIFIED',
+        },
+      })
+
+      // Sync transaction & activate subscription in backend with fallback
+      const activeToken = sessionToken || localStorage.getItem('ezopy_token')
+      if (activeToken) {
+        fetch(`${BACKEND_URL}/api/v1/checkout/sync-ssl-order`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${activeToken}`,
+          },
+          body: JSON.stringify({
+            tran_id,
+            val_id,
+            amount: parseFloat(amount || '0'),
+            card_type,
+            bank_tran_id,
+          }),
+        })
+          .then(() => {
+            refreshUserData(activeToken, user?.role === 'ADMIN')
+          })
+          .catch((e) => console.error('Failed to sync SSL order:', e))
+      }
+
+      window.history.replaceState({}, document.title, window.location.pathname)
+    } else if (status === 'failed') {
+      setNotification(`❌ SSLCommerz payment was rejected or failed.`)
+      setTimeout(() => setNotification(null), 8000)
+      window.history.replaceState({}, document.title, window.location.pathname)
+    } else if (status === 'cancelled') {
+      setNotification(`⚠️ Payment was cancelled on the SSLCommerz gateway.`)
+      setTimeout(() => setNotification(null), 8000)
+      window.history.replaceState({}, document.title, window.location.pathname)
+    }
+  })
+
+  useEffect(() => {
+    // Only the committed session should start requests and consume a gateway return.
+    // Strict Mode can clean up and replay this effect before the microtask runs.
+    let cancelled = false
+    queueMicrotask(() => {
+      if (!cancelled) onSessionChange(token)
+    })
+    return () => { cancelled = true }
+  }, [token])
 
   // Cart operations
   const addToCart = (product: Product) => {
@@ -1487,7 +1507,7 @@ export default function App() {
   const filteredProducts = products
     .filter((p) => {
       // Category match
-      let matchesCategory = false
+      let matchesCategory: boolean
       if (activeCategory === 'All') {
         matchesCategory = true
       } else if (activeCategory === 'Packages') {
@@ -1598,10 +1618,10 @@ export default function App() {
 
   const storeLinks: StoreLink[] = [
     {
-      label: language === 'en' ? 'Packages & Bundles' : t.nav.aiBundles,
+      label: t.nav.aiBundles,
       footerLabel: 'Packages',
       icon: Sparkles,
-      active: activeView === 'store' && ['Packages', 'AI Bundles'].includes(activeCategory),
+      active: activeView === 'store' && showingPackages,
       action: () => navigateTo('/packages'),
     },
     {
@@ -1675,7 +1695,11 @@ export default function App() {
         user={user}
         cartCount={totalCartCount}
         cartAmount={totalCartAmount}
-        onHome={() => navigateTo('/')}
+        onHome={() => {
+          setSearchQuery('')
+          navigateTo('/')
+          window.scrollTo({ top: 0, behavior: 'instant' })
+        }}
         onAccount={openAccount}
         onSignIn={() => {
           setAuthNextPath('/packages')
@@ -1831,7 +1855,30 @@ export default function App() {
         ) : (
           /* Main E-Commerce Shop View */
           <>
-            {/* 4. SLEEK & COMPACT USER-FRIENDLY HERO BANNER */}
+            {showingPackages ? (
+              <section className="flex flex-wrap items-center justify-between gap-5 rounded-2xl bg-linear-to-r from-[#003d29] via-[#014730] to-[#0a2f22] p-5 text-white shadow-sm sm:p-8">
+                <div className="min-w-0 max-w-2xl">
+                  <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{t.nav.aiBundles}</h1>
+                  <p className="mt-2 text-sm leading-relaxed text-emerald-100">{t.hero.packagesSummary}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    className="flex min-h-11 items-center gap-2 rounded-full bg-white px-5 text-xs font-bold text-[#003d29] hover:bg-emerald-50"
+                    onClick={() => document.getElementById('products-grid-section')?.scrollIntoView()}
+                  >
+                    {t.hero.browsePackages}
+                    <ArrowDown size={16} />
+                  </button>
+                  <button
+                    className="flex min-h-11 items-center gap-2 rounded-full border border-white/25 bg-white/10 px-4 text-xs font-bold hover:bg-white/15"
+                    onClick={() => openCategory('Education')}
+                  >
+                    <GraduationCap size={16} className="text-amber-300" />
+                    {t.hero.exploreBtn}
+                  </button>
+                </div>
+              </section>
+            ) : (
             <section className="relative rounded-2xl bg-gradient-to-r from-[#003d29] via-[#014730] to-[#0a2f22] text-white p-5 sm:p-7 md:p-8 overflow-hidden shadow-sm border border-emerald-800/40">
               <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
                 {/* Left Content */}
@@ -1898,12 +1945,14 @@ export default function App() {
                 </div>
               </div>
             </section>
+            )}
 
             {/* 5. POPULAR CATEGORIES ROW */}
             <section className="space-y-3">
               <h3 className="text-base font-extrabold text-slate-900 dark:text-white">{t.categories.browseHeading}</h3>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
                 {[
+                  { key: 'Packages', label: t.nav.aiBundles, icon: Package, count: `${products.filter(product => product.product_type === 'PACKAGE').length} ${t.categories.allSub}`, color: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300' },
                   { key: 'Education', label: t.categories.education, icon: GraduationCap, count: t.categories.educationSub, color: 'bg-emerald-50 dark:bg-emerald-950/40 text-[#003d29] dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' },
                   { key: 'All', label: t.categories.all, icon: Sparkles, count: `${products.length} ${t.categories.allSub}`, color: 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700' },
                   { key: 'AI Bundles', label: t.categories.aiBundles, icon: Crown, count: t.categories.aiBundlesSub, color: 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800' },
@@ -1915,17 +1964,18 @@ export default function App() {
                   return (
                     <button
                       key={cat.key}
+                      aria-pressed={isActive}
                       onClick={() => {
                         setActiveCategory(cat.key)
                         if (cat.key === 'Education') setSelectedYear('All')
                       }}
-                      className={`p-3.5 rounded-2xl border text-left transition flex items-center gap-3.5 cursor-pointer ${
+                      className={`flex items-center gap-2 rounded-2xl border p-2.5 text-start transition sm:gap-3 sm:p-3 lg:max-xl:gap-2 lg:max-xl:p-2.5 ${
                         isActive
                           ? 'bg-[#003d29] text-white border-[#003d29] shadow-md shadow-[#003d29]/20'
                           : 'bg-white dark:bg-[#111827] border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-700 dark:text-slate-200 hover:shadow-xs'
                       }`}
                     >
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${isActive ? 'bg-white/10 text-amber-300' : cat.color}`}>
+                      <div className={`grid size-8 shrink-0 place-items-center rounded-xl sm:size-10 lg:max-xl:size-8 ${isActive ? 'bg-white/10 text-amber-300' : cat.color}`}>
                         <Icon className="w-5 h-5" />
                       </div>
                       <div className="min-w-0 wrap-anywhere">
@@ -2007,7 +2057,7 @@ export default function App() {
                 <span>{t.filters.sortBy}</span>
                 <select
                   value={sortBy}
-                  onChange={(e: any) => setSortBy(e.target.value)}
+                  onChange={(event) => setSortBy(event.currentTarget.value as typeof sortBy)}
                   className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 rounded-full px-3 py-1.5 text-xs text-slate-800 dark:text-slate-200 font-bold focus:outline-none cursor-pointer"
                 >
                   <option value="featured">{t.filters.featured}</option>
@@ -2229,7 +2279,7 @@ export default function App() {
                       </div>
 
                       {/* Visual Graphic Box */}
-                      <div className={`w-full h-44 rounded-2xl bg-gradient-to-tr ${prod.bgTint || 'from-slate-100 to-gray-50 dark:from-slate-800/80 dark:to-slate-900'} flex flex-col items-center justify-center p-4 relative overflow-hidden group-hover:scale-[1.02] transition-transform duration-300`}>
+                      <div className={`w-full h-44 rounded-2xl bg-linear-to-tr ${prod.bgTint || 'from-slate-100 to-gray-50'} dark:from-slate-800 dark:to-slate-900 flex flex-col items-center justify-center p-4 relative overflow-hidden group-hover:scale-[1.02] transition-transform duration-300`}>
                         <div className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-900 shadow-md flex items-center justify-center text-xl font-black text-[#003d29] dark:text-emerald-400 border border-transparent dark:border-slate-700">
                           {prod.courseCode ? (
                             <Code className="w-7 h-7 text-[#003d29] dark:text-emerald-400" />
@@ -2644,7 +2694,7 @@ export default function App() {
         />
       )}
 
-      {activeMemoData && (
+      {activeMemoData?.memo && (
         <NexusPayMemoModal
           memo={activeMemoData.memo}
           transaction={activeMemoData.transaction}

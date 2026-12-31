@@ -2,7 +2,9 @@ import { useLayoutEffect, useSyncExternalStore } from 'react'
 
 type ThemeMode = 'auto' | 'light' | 'night'
 const key = 'ezopy_theme'
-const query = '(prefers-color-scheme: dark)'
+const systemScheme = typeof window === 'undefined'
+  ? undefined
+  : window.matchMedia?.('(prefers-color-scheme: dark)')
 let sessionMode: ThemeMode | undefined
 
 export function readStorage(name: string) {
@@ -44,16 +46,24 @@ function setMode(mode: ThemeMode) {
   window.dispatchEvent(new Event('ezopy:theme'))
 }
 
+function getSystemMode() {
+  return systemScheme?.matches ? 'night' : 'light'
+}
+
 function subscribeScheme(notify: () => void) {
-  const media = window.matchMedia?.(query)
-  media?.addEventListener('change', notify)
-  return () => media?.removeEventListener('change', notify)
+  systemScheme?.addEventListener('change', notify)
+  // Recheck on return from the back/forward cache, where change events may be paused.
+  window.addEventListener('pageshow', notify)
+  return () => {
+    systemScheme?.removeEventListener('change', notify)
+    window.removeEventListener('pageshow', notify)
+  }
 }
 
 export function useTheme() {
   const mode = useSyncExternalStore(subscribeMode, getMode, (): ThemeMode => 'auto')
-  const prefersDark = useSyncExternalStore(subscribeScheme, () => !!window.matchMedia?.(query).matches, () => false)
-  const dark = mode === 'night' || (mode === 'auto' && prefersDark)
+  const systemMode = useSyncExternalStore(subscribeScheme, getSystemMode, () => 'light')
+  const dark = (mode === 'auto' ? systemMode : mode) === 'night'
 
   useLayoutEffect(() => {
     const root = document.documentElement
@@ -62,5 +72,5 @@ export function useTheme() {
     root.style.colorScheme = root.dataset.theme
   }, [dark])
 
-  return { mode, dark, prefersDark, setMode }
+  return { mode, systemMode, setMode }
 }
