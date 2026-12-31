@@ -1,4 +1,5 @@
 import path from 'node:path'
+import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import { renderSitemapPayload } from './src/lib/sitemap.ts'
@@ -113,6 +114,7 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       react(),
+      tailwindcss(),
       projectHtmlEnvPlugin(projectName, projectUrl),
       sitemapDevPlugin(projectName, projectUrl),
     ],

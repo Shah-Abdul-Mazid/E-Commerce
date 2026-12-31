@@ -2,14 +2,12 @@ import React, { useState, useEffect } from 'react'
 import {
   ShoppingCart,
   Heart,
-  Search,
   Star,
   CheckCircle2,
   ChevronDown,
   User,
   ArrowRight,
   ShieldCheck,
-  Phone,
   X,
   Plus,
   Minus,
@@ -24,14 +22,9 @@ import {
   BookOpen,
   Code,
   Award,
-  Globe,
-  Sun,
-  Moon,
-  Mail,
   Lock,
   Headphones,
   RotateCcw,
-  Menu,
 } from 'lucide-react'
 
 import type { Product, Transaction, Subscription, User as UserType, AdminRevenueSummary } from './types'
@@ -41,19 +34,11 @@ import { AuthModal } from './components/AuthModal'
 import { DashboardView } from './components/DashboardView'
 import { translations, LANGUAGES, type Language } from './translations'
 import { PROJECT_NAME } from './config/env'
-import ezopyLogo from './assets/ezopy.png'
-
-const PROJECT_NAME_PARTS = PROJECT_NAME.trim().split(/\s+/).filter(Boolean)
-const PROJECT_NAME_FIRST = PROJECT_NAME_PARTS[0] || ''
-const PROJECT_NAME_REST = PROJECT_NAME_PARTS.slice(1).join(' ')
-
-export type ThemeMode = 'light' | 'night' | 'auto'
-
-const THEME_OPTIONS: { mode: ThemeMode; label: string; icon: typeof Sun; desc: string }[] = [
-  { mode: 'light', label: 'Light', icon: Sun, desc: 'Daylight clean theme' },
-  { mode: 'night', label: 'Night', icon: Moon, desc: 'Deep dark night theme' },
-  { mode: 'auto', label: 'Auto', icon: Laptop, desc: 'System settings appearance' },
-]
+import { STORE_NAME } from './config/storefront'
+import { readStorage } from './useTheme'
+import { StoreHeader, type StoreLink } from './components/StoreHeader'
+import { UtilityStrip } from './components/UtilityStrip'
+import { StoreFooter, WhatsAppButton } from './components/StoreFooter'
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || (import.meta.env.DEV ? 'http://127.0.0.1:8000' : '')
 
@@ -999,69 +984,19 @@ export default function App() {
 
   // Multi-Language & i18n State
   const [language, setLanguage] = useState<Language>(() => {
-    return (localStorage.getItem('ezopy_language') as Language) || 'en'
+    const saved = readStorage('ezopy_language')
+    return LANGUAGES.find(item => item.code === saved)?.code || 'en'
   })
-  const [isLangMenuOpen, setIsLangMenuOpen] = useState<boolean>(false)
-
-  // Theme State: 'night', 'light', 'auto' (system settings)
-  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
-    const saved = localStorage.getItem('ezopy_theme') as ThemeMode | null
-    if (saved === 'light' || saved === 'night' || saved === 'auto') {
-      return saved
-    }
-    return 'auto'
-  })
-  const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false)
-  const [effectiveTheme, setEffectiveTheme] = useState<'light' | 'night'>('light')
-
-  useEffect(() => {
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-
-    const applyTheme = () => {
-      let isNight = false
-      if (themeMode === 'night') {
-        isNight = true
-      } else if (themeMode === 'light') {
-        isNight = false
-      } else {
-        // 'auto' matches device system settings
-        isNight = mediaQuery.matches
-      }
-
-      setEffectiveTheme(isNight ? 'night' : 'light')
-      if (isNight) {
-        document.documentElement.classList.add('dark')
-      } else {
-        document.documentElement.classList.remove('dark')
-      }
-    }
-
-    applyTheme()
-    localStorage.setItem('ezopy_theme', themeMode)
-
-    const handleSystemChange = (e: MediaQueryListEvent) => {
-      if (themeMode === 'auto') {
-        const isNight = e.matches
-        setEffectiveTheme(isNight ? 'night' : 'light')
-        if (isNight) {
-          document.documentElement.classList.add('dark')
-        } else {
-          document.documentElement.classList.remove('dark')
-        }
-      }
-    }
-
-    mediaQuery.addEventListener('change', handleSystemChange)
-    return () => mediaQuery.removeEventListener('change', handleSystemChange)
-  }, [themeMode])
-
-  const t = translations[language] || translations.en
-  const currentLangObj = LANGUAGES.find((l) => l.code === language) || LANGUAGES[0]
+  const t = translations[language]
+  const currentLangObj = LANGUAGES.find(item => item.code === language) || LANGUAGES[0]
 
   const handleLanguageChange = (lang: Language) => {
     setLanguage(lang)
-    localStorage.setItem('ezopy_language', lang)
-    setIsLangMenuOpen(false)
+    try {
+      localStorage.setItem('ezopy_language', lang)
+    } catch {
+      // The in-memory selection still works with browser storage disabled.
+    }
   }
 
   // Modal / Views
@@ -1156,7 +1091,10 @@ export default function App() {
 
   useEffect(() => {
     syncRouteFromLocation()
-    const onPopState = () => syncRouteFromLocation()
+    const onPopState = () => {
+      setIsMobileMenuOpen(false)
+      syncRouteFromLocation()
+    }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1164,7 +1102,6 @@ export default function App() {
 
   // Load backend products, token user, and check Stripe / SSLCommerz return query params
   useEffect(() => {
-    document.title = PROJECT_NAME
     fetchProducts()
     if (token) {
       fetchCurrentUser(token)
@@ -1649,10 +1586,64 @@ export default function App() {
     }
   }
 
+  const openAccount = () => {
+    if (user) setActiveView('dashboard')
+    else setShowAuthModal(true)
+  }
+
+  const openCategory = (category: string) => {
+    navigateTo('/')
+    setActiveCategory(category)
+  }
+
+  const storeLinks: StoreLink[] = [
+    {
+      label: language === 'en' ? 'Packages & Bundles' : t.nav.aiBundles,
+      footerLabel: 'Packages',
+      icon: Sparkles,
+      active: activeView === 'store' && ['Packages', 'AI Bundles'].includes(activeCategory),
+      action: () => navigateTo('/packages'),
+    },
+    {
+      label: t.nav.cseCourses,
+      icon: BookOpen,
+      active: activeView === 'store' && activeCategory === 'Education',
+      action: () => openCategory('Education'),
+    },
+    {
+      label: t.nav.singleTools,
+      icon: Code,
+      active: activeView === 'store' && activeCategory === 'Single Tools',
+      action: () => openCategory('Single Tools'),
+    },
+    {
+      label: t.nav.billMemo,
+      icon: FileText,
+      active: activeView === 'memo-generator',
+      action: () => navigateTo('/memo-generator'),
+    },
+    {
+      label: 'Client Portal',
+      footerLabel: 'Login Panel',
+      footerAction: openAccount,
+      icon: User,
+      active: activeView === 'auth' || (activeView === 'dashboard' && user?.role !== 'ADMIN'),
+      action: () => navigateTo('/client-portal'),
+    },
+  ]
+  if (user?.role === 'ADMIN') {
+    storeLinks.push({
+      label: t.nav.admin,
+      icon: Crown,
+      active: activeView === 'dashboard',
+      action: () => navigateTo('/admin'),
+    })
+  }
+
   return (
     <div
       dir={currentLangObj.dir}
-      className="min-h-screen bg-[#f8fafc] dark:bg-[#0b0f17] text-slate-800 dark:text-slate-100 flex flex-col font-sans selection:bg-emerald-600 selection:text-white transition-colors duration-200"
+      className="flex min-h-screen flex-col bg-page text-ink selection:bg-emerald-600 selection:text-white"
     >
       {/* Toast Notification */}
       {notification && (
@@ -1671,502 +1662,37 @@ export default function App() {
         </div>
       )}
 
-      {/* 1. TOP ANNOUNCEMENT BAR */}
-      <div className="bg-[#003d29] text-white text-xs py-2 px-4 sm:px-8 border-b border-emerald-900/50 relative z-50">
-        <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-2 max-w-[1700px] mx-auto">
-          <div className="flex items-center gap-4 text-emerald-100/90 text-[11px]">
-            <span className="flex items-center gap-1.5 font-medium">
-              <Phone className="w-3.5 h-3.5 text-emerald-300" />
-              <span>Helpline:</span>
-              <a href="tel:01531329222" className="hover:text-white transition underline underline-offset-2">01531329222</a>
-              <span>/</span>
-              <a href="tel:01560024587" className="hover:text-white transition underline underline-offset-2">01560024587</a>
-            </span>
-            <span className="hidden md:inline text-emerald-500">•</span>
-            <span className="hidden md:flex items-center gap-1.5 text-emerald-200">
-              <svg className="w-3.5 h-3.5 fill-emerald-300 flex-shrink-0" viewBox="0 0 24 24">
-                <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/>
-              </svg>
-              <a href="https://wa.me/8801531329222" target="_blank" rel="noopener noreferrer" className="hover:text-white transition underline underline-offset-2">WhatsApp: +8801531329222</a>
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 text-center text-[12px] font-semibold text-emerald-100">
-            <span>{t.topBar.announcement}</span>
-            <button
-              onClick={() => {
-                setActiveCategory('Education')
-                setActiveView('store')
-              }}
-              className="underline text-amber-300 hover:text-amber-200 cursor-pointer font-bold"
-            >
-              {t.topBar.explore4Years}
-            </button>
-          </div>
-
-          <div className="flex items-center gap-3 text-[11px] text-emerald-200">
-            <span className="bg-emerald-950/60 px-2 py-0.5 rounded text-emerald-300 font-bold border border-emerald-800">
-              {t.topBar.currency}
-            </span>
-            <span className="hidden sm:inline text-emerald-300">{t.topBar.location}</span>
-
-            {/* Theme Mode Selector (Night, Light, Auto) */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsThemeMenuOpen(!isThemeMenuOpen)
-                  setIsLangMenuOpen(false)
-                }}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-700/60 text-emerald-100 font-bold hover:text-white transition cursor-pointer shadow-xs active:scale-95"
-                title="Theme: Night, Light, Auto based on system settings"
-              >
-                {themeMode === 'light' && <Sun className="w-3.5 h-3.5 text-amber-300" />}
-                {themeMode === 'night' && <Moon className="w-3.5 h-3.5 text-sky-300" />}
-                {themeMode === 'auto' && <Laptop className="w-3.5 h-3.5 text-emerald-300" />}
-                <span className="text-[12px] font-bold capitalize">
-                  {themeMode === 'auto' ? `Auto (${effectiveTheme})` : themeMode}
-                </span>
-                <ChevronDown className={`w-3 h-3 text-emerald-300 transition-transform ${isThemeMenuOpen ? 'rotate-180' : ''}`} />
-              </button>
-
-              {isThemeMenuOpen && (
-                <div
-                  className="absolute right-0 top-full mt-2 w-52 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 py-2 z-50 animate-in fade-in zoom-in-95"
-                  style={{ minWidth: '13rem' }}
-                >
-                  <div className="px-3 py-1.5 border-b border-slate-100 dark:border-slate-800 text-[10px] uppercase tracking-wider font-extrabold text-slate-400 dark:text-slate-500 flex items-center justify-between">
-                    <span>Appearance / থিম</span>
-                    <span className="text-[9px] lowercase font-normal text-emerald-600 dark:text-emerald-400">
-                      active: {effectiveTheme}
-                    </span>
-                  </div>
-                  <div className="py-1">
-                    {THEME_OPTIONS.map((opt) => {
-                      const IconComp = opt.icon
-                      const isSelected = themeMode === opt.mode
-                      return (
-                        <button
-                          key={opt.mode}
-                          type="button"
-                          onClick={() => {
-                            setThemeMode(opt.mode)
-                            setIsThemeMenuOpen(false)
-                          }}
-                          className={`w-full px-3.5 py-2.5 text-left text-xs font-semibold flex items-center justify-between hover:bg-emerald-50 dark:hover:bg-slate-800 transition cursor-pointer ${
-                            isSelected
-                              ? 'bg-emerald-50 dark:bg-slate-800 text-[#003d29] dark:text-emerald-400 font-black'
-                              : 'text-slate-700 dark:text-slate-300'
-                          }`}
-                        >
-                          <span className="flex items-center gap-2.5">
-                            <span className={`p-1 rounded-lg ${isSelected ? 'bg-emerald-100 dark:bg-slate-700 text-emerald-700 dark:text-emerald-300' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'}`}>
-                              <IconComp className="w-4 h-4" />
-                            </span>
-                            <span className="flex flex-col">
-                              <span className="font-bold flex items-center gap-1.5">
-                                {opt.label}
-                                {opt.mode === 'auto' && (
-                                  <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 font-mono">
-                                    System
-                                  </span>
-                                )}
-                              </span>
-                              <span className="text-[10px] text-slate-400 dark:text-slate-500">
-                                {opt.desc}
-                              </span>
-                            </span>
-                          </span>
-                          {isSelected && <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Language Switcher Dropdown */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsLangMenuOpen(!isLangMenuOpen)
-                  setIsThemeMenuOpen(false)
-                }}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-700/60 text-emerald-100 font-bold hover:text-white transition cursor-pointer shadow-xs active:scale-95"
-                title="Change language / ভাষা পরিবর্তন করুন"
-              >
-                <Globe className="w-3.5 h-3.5 text-amber-300" />
-                <span className="text-[12px]">{currentLangObj.flag} {currentLangObj.nativeName}</span>
-                <ChevronDown className={`w-3 h-3 text-emerald-300 transition-transform ${isLangMenuOpen ? 'rotate-180' : ''}`} />
-              </button>
-
-              {isLangMenuOpen && (
-                <div
-                  className="absolute right-0 top-full mt-2 w-52 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 py-2 z-50 animate-in fade-in zoom-in-95"
-                  style={{ minWidth: '13rem' }}
-                >
-                  <div className="px-3 py-1.5 border-b border-slate-100 dark:border-slate-800 text-[10px] uppercase tracking-wider font-extrabold text-slate-400 dark:text-slate-500">
-                    Select Language / ভাষা
-                  </div>
-                  <div className="max-h-64 overflow-y-auto py-1">
-                    {LANGUAGES.map((l) => (
-                      <button
-                        key={l.code}
-                        type="button"
-                        onClick={() => handleLanguageChange(l.code)}
-                        className={`w-full px-3.5 py-2 text-left text-xs font-semibold flex items-center justify-between hover:bg-emerald-50 dark:hover:bg-slate-800 transition cursor-pointer ${
-                          language === l.code ? 'bg-emerald-50 dark:bg-slate-800 text-[#003d29] dark:text-emerald-400 font-black' : 'text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <span className="text-base leading-none">{l.flag}</span>
-                          <span className="flex flex-col">
-                            <span className="font-bold">{l.nativeName}</span>
-                            <span className="text-[10px] text-slate-400 dark:text-slate-500">{l.name}</span>
-                          </span>
-                        </span>
-                        {language === l.code && <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 2. MAIN HEADER NAVIGATION */}
-      <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#0d131f]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 shadow-xs transition-colors safe-area-header">
-        <div className="w-full max-w-[1700px] mx-auto px-2 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-2 sm:gap-4 lg:gap-6">
-          {/* Mobile / Tablet Hamburger Menu Button */}
-          <button
-            type="button"
-            onClick={() => setIsMobileMenuOpen(true)}
-            aria-label="Open navigation menu"
-            className="lg:hidden min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center transition cursor-pointer flex-shrink-0"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-
-          {/* Logo & Classy Tagline */}
-          <div
-            onClick={() => navigateTo('/')}
-            className="flex items-center gap-2.5 sm:gap-3 cursor-pointer group min-w-0 flex-shrink"
-          >
-            <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700 shadow-md p-1.5 flex items-center justify-center group-hover:scale-105 transition-transform duration-200 overflow-hidden flex-shrink-0">
-              <img src={ezopyLogo} alt={PROJECT_NAME} className="w-full h-full object-contain" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap">
-                <span className="text-lg sm:text-2xl lg:text-3xl font-black tracking-tight text-slate-900 dark:text-white flex items-center uppercase truncate">
-                  {PROJECT_NAME_FIRST}
-                  {PROJECT_NAME_REST && (
-                    <span className="text-emerald-600 dark:text-emerald-400 ml-1.5 sm:ml-2 font-black">{PROJECT_NAME_REST}</span>
-                  )}
-                </span>
-                <span className="hidden xl:inline-block text-[10px] font-black uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950/80 text-[#003d29] dark:text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
-                  {t.nav.academicHub}
-                </span>
-                <span className="hidden 2xl:inline-block text-[9px] font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 px-2 py-0.5 rounded-full border border-rose-200 dark:border-rose-800">
-                  {t.nav.specialEdition}
-                </span>
-              </div>
-              <p className="hidden sm:block text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
-                {t.nav.dedication}
-              </p>
-            </div>
-          </div>
-
-          {/* Center Navigation Links (Laptop / Desktop >= lg) */}
-          <nav className="hidden lg:flex items-center gap-5 text-sm font-semibold text-slate-700 dark:text-slate-300">
-            <button
-              onClick={() => {
-                navigateTo('/')
-                setActiveCategory('Education')
-              }}
-              className={`min-h-[44px] flex items-center gap-1.5 transition cursor-pointer ${
-                activeView === 'store' && activeCategory === 'Education'
-                  ? 'text-[#003d29] dark:text-emerald-400 font-black border-b-2 border-[#003d29] dark:border-emerald-400'
-                  : 'hover:text-[#003d29] dark:hover:text-emerald-400'
-              }`}
-            >
-              <BookOpen className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span>{t.nav.cseCourses}</span>
-            </button>
-            <button
-              onClick={() => {
-                navigateTo('/packages')
-              }}
-              className={`min-h-[44px] flex items-center hover:text-[#003d29] dark:hover:text-emerald-400 transition cursor-pointer ${
-                activeView === 'store' && (activeCategory === 'Packages' || activeCategory === 'AI Bundles')
-                  ? 'text-[#003d29] dark:text-emerald-400 font-black border-b-2 border-[#003d29] dark:border-emerald-400'
-                  : ''
-              }`}
-            >
-              {t.nav.aiBundles}
-            </button>
-            <button
-              onClick={() => {
-                navigateTo('/')
-                setActiveCategory('Single Tools')
-              }}
-              className={`min-h-[44px] flex items-center hover:text-[#003d29] dark:hover:text-emerald-400 transition cursor-pointer ${
-                activeView === 'store' && activeCategory === 'Single Tools'
-                  ? 'text-[#003d29] dark:text-emerald-400 font-black border-b-2 border-[#003d29] dark:border-emerald-400'
-                  : ''
-              }`}
-            >
-              {t.nav.singleTools}
-            </button>
-            <button
-              onClick={() => navigateTo('/memo-generator')}
-              className={`min-h-[44px] flex items-center gap-1.5 transition cursor-pointer ${
-                activeView === 'memo-generator'
-                  ? 'text-amber-800 dark:text-amber-300 font-bold'
-                  : 'text-amber-700 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-300'
-              }`}
-            >
-              <FileText className="w-4 h-4 text-amber-500" />
-              <span>{t.nav.billMemo}</span>
-            </button>
-            {user && (
-              <button
-                onClick={() => navigateTo(user.role === 'ADMIN' ? '/admin' : '/client-portal')}
-                className={`min-h-[44px] flex items-center transition cursor-pointer ${
-                  activeView === 'dashboard'
-                    ? 'text-emerald-700 dark:text-emerald-400 font-bold'
-                    : 'hover:text-emerald-700 dark:hover:text-emerald-400'
-                }`}
-              >
-                {t.nav.dashboard} {user.role === 'ADMIN' ? `⚡ ${t.nav.admin}` : ''}
-              </button>
-            )}
-          </nav>
-
-          {/* Search Input Box */}
-          <div className="flex-1 max-w-md hidden md:block">
-            <div className="relative">
-              <input
-                type="text"
-                placeholder={t.nav.searchPlaceholder}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-slate-100/80 hover:bg-slate-100 focus:bg-white dark:bg-slate-900/90 dark:hover:bg-slate-900 dark:focus:bg-slate-900 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 rounded-full pl-4 pr-10 py-2.5 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition placeholder-slate-400 dark:placeholder-slate-500"
-              />
-              <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" />
-            </div>
-          </div>
-
-          {/* Right Action Icons: Quick Theme Toggle, Account & Cart */}
-          <div className="flex items-center gap-2.5 sm:gap-4 flex-shrink-0">
-            {/* Quick 1-Click Theme Toggle Button */}
-            <button
-              type="button"
-              onClick={() => {
-                const nextMode: ThemeMode = themeMode === 'light' ? 'night' : themeMode === 'night' ? 'auto' : 'light'
-                setThemeMode(nextMode)
-              }}
-              className="p-2 sm:px-3 sm:py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
-              title={`Theme: ${themeMode} (${effectiveTheme}). Click to switch: Night / Light / Auto`}
-            >
-              {effectiveTheme === 'night' ? (
-                <Moon className="w-4 h-4 text-sky-400" />
-              ) : (
-                <Sun className="w-4 h-4 text-amber-500" />
-              )}
-              <span className="hidden xl:inline capitalize text-[11px]">
-                {themeMode === 'auto' ? `Auto` : themeMode}
-              </span>
-            </button>
-
-            {user ? (
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setActiveView('dashboard')}
-                  className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-400 transition px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 border border-transparent dark:border-slate-700"
-                >
-                  <User className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  <span>{user.full_name.split(' ')[0]}</span>
-                </button>
-                <button
-                  onClick={handleLogout}
-                  className="text-xs text-rose-600 dark:text-rose-400 hover:text-rose-700 font-semibold"
-                >
-                  {t.nav.logout}
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={() => setShowAuthModal(true)}
-                className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 transition"
-              >
-                <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300">
-                  <User className="w-4 h-4" />
-                </div>
-                <div className="hidden sm:block text-left">
-                  <span className="block text-[10px] text-slate-400 font-normal">{t.nav.studentUser}</span>
-                  <span className="font-bold">{t.nav.account}</span>
-                </div>
-              </button>
-            )}
-
-            {/* Shopping Cart Pill Button */}
-            <button
-              onClick={() => setIsCartOpen(true)}
-              className="flex items-center gap-2.5 px-4 py-2 rounded-full bg-[#003d29] hover:bg-[#002f20] text-white transition shadow-md shadow-[#003d29]/20 active:scale-95 cursor-pointer"
-            >
-              <div className="relative">
-                <ShoppingCart className="w-4 h-4" />
-                {totalCartCount > 0 && (
-                  <span className="absolute -top-2 -right-2 bg-amber-400 text-slate-900 font-black text-[10px] w-4 h-4 rounded-full flex items-center justify-center shadow-xs">
-                    {totalCartCount}
-                  </span>
-                )}
-              </div>
-              <span className="text-xs font-bold hidden sm:inline">
-                {totalCartCount > 0 ? `৳ ${totalCartAmount}` : t.nav.cart}
-              </span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Mobile & Portrait Tablet Navigation Drawer */}
-      {isMobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <div
-            onClick={() => setIsMobileMenuOpen(false)}
-            className="absolute inset-0 bg-slate-950/70 backdrop-blur-xs"
-          />
-          <aside className="relative w-80 max-w-[85vw] bg-white dark:bg-[#0d131f] border-r border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col safe-area-drawer overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
-              <div className="flex items-center gap-2.5">
-                <img src={ezopyLogo} alt={PROJECT_NAME} className="w-9 h-9 rounded-xl object-contain bg-white p-1 border border-slate-200" />
-                <span className="font-black text-sm text-slate-900 dark:text-white uppercase tracking-tight">
-                  {PROJECT_NAME}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsMobileMenuOpen(false)}
-                aria-label="Close navigation menu"
-                className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Mobile Search */}
-            <div className="py-4">
-              <div className="relative">
-                <input
-                  type="text"
-                  placeholder={t.nav.searchPlaceholder}
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full min-h-[44px] bg-slate-100 dark:bg-slate-900 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 rounded-xl pl-4 pr-10 py-2.5 text-xs font-medium focus:outline-none focus:border-emerald-500"
-                />
-                <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-3.5" />
-              </div>
-            </div>
-
-            <nav className="flex-1 space-y-1.5">
-              <button
-                onClick={() => {
-                  navigateTo('/packages')
-                  setIsMobileMenuOpen(false)
-                }}
-                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left text-sm font-bold text-slate-800 dark:text-slate-100 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-3 cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4 text-emerald-500" />
-                <span>Packages & Bundles</span>
-              </button>
-              <button
-                onClick={() => {
-                  navigateTo('/')
-                  setActiveCategory('Education')
-                  setIsMobileMenuOpen(false)
-                }}
-                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left text-sm font-bold text-slate-800 dark:text-slate-100 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-3 cursor-pointer"
-              >
-                <BookOpen className="w-4 h-4 text-emerald-500" />
-                <span>{t.nav.cseCourses}</span>
-              </button>
-              <button
-                onClick={() => {
-                  navigateTo('/')
-                  setActiveCategory('Single Tools')
-                  setIsMobileMenuOpen(false)
-                }}
-                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left text-sm font-bold text-slate-800 dark:text-slate-100 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-3 cursor-pointer"
-              >
-                <Code className="w-4 h-4 text-purple-500" />
-                <span>{t.nav.singleTools}</span>
-              </button>
-              <button
-                onClick={() => {
-                  navigateTo('/memo-generator')
-                  setIsMobileMenuOpen(false)
-                }}
-                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left text-sm font-bold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-slate-800 flex items-center gap-3 cursor-pointer"
-              >
-                <FileText className="w-4 h-4 text-amber-500" />
-                <span>{t.nav.billMemo}</span>
-              </button>
-              <button
-                onClick={() => {
-                  navigateTo('/client-portal')
-                  setIsMobileMenuOpen(false)
-                }}
-                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left text-sm font-bold text-slate-800 dark:text-slate-100 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-3 cursor-pointer"
-              >
-                <User className="w-4 h-4 text-sky-500" />
-                <span>Client Portal</span>
-              </button>
-              {user?.role === 'ADMIN' && (
-                <button
-                  onClick={() => {
-                    navigateTo('/admin')
-                    setIsMobileMenuOpen(false)
-                  }}
-                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left text-sm font-bold text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-slate-800 flex items-center gap-3 cursor-pointer"
-                >
-                  <Crown className="w-4 h-4 text-purple-500" />
-                  <span>Admin Revenue & Orders</span>
-                </button>
-              )}
-            </nav>
-
-            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
-              {user ? (
-                <button
-                  onClick={() => {
-                    handleLogout()
-                    setIsMobileMenuOpen(false)
-                  }}
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold text-xs cursor-pointer"
-                >
-                  {t.nav.logout} ({user.full_name.split(' ')[0]})
-                </button>
-              ) : (
-                <button
-                  onClick={() => {
-                    setIsMobileMenuOpen(false)
-                    setAuthNextPath('/packages')
-                    setShowAuthModal(true)
-                  }}
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#003d29] text-white font-bold text-xs cursor-pointer"
-                >
-                  Sign In / Create Account
-                </button>
-              )}
-            </div>
-          </aside>
-        </div>
-      )}
+      <UtilityStrip
+        language={currentLangObj}
+        onLanguage={handleLanguageChange}
+        onExplore={() => openCategory('Education')}
+      />
+      <StoreHeader
+        links={storeLinks}
+        language={currentLangObj}
+        menuOpen={isMobileMenuOpen}
+        setMenuOpen={setIsMobileMenuOpen}
+        user={user}
+        cartCount={totalCartCount}
+        cartAmount={totalCartAmount}
+        onHome={() => navigateTo('/')}
+        onAccount={openAccount}
+        onSignIn={() => {
+          setAuthNextPath('/packages')
+          setShowAuthModal(true)
+        }}
+        onLogout={handleLogout}
+        onCart={() => setIsCartOpen(true)}
+        search={{
+          value: searchQuery,
+          onChange: setSearchQuery,
+          placeholder: language === 'en' ? 'Search catalog' : t.nav.searchPlaceholder,
+          onSubmit: () => {
+            openCategory('All')
+            requestAnimationFrame(() => document.getElementById('products-grid-section')?.scrollIntoView())
+          },
+        }}
+      />
 
       {/* 3. MAIN CONTENT CONTAINER */}
       <main className="flex-1 w-full max-w-[1700px] mx-auto px-3 sm:px-6 lg:px-8 py-6 space-y-10">
@@ -2402,7 +1928,7 @@ export default function App() {
                       <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${isActive ? 'bg-white/10 text-amber-300' : cat.color}`}>
                         <Icon className="w-5 h-5" />
                       </div>
-                      <div>
+                      <div className="min-w-0 wrap-anywhere">
                         <span className="text-xs font-black block leading-tight">{cat.label}</span>
                         <span className={`text-[10px] ${isActive ? 'text-emerald-200' : 'text-slate-400 dark:text-slate-500'}`}>
                           {cat.count}
@@ -3025,218 +2551,8 @@ export default function App() {
         </div>
       </section>
 
-      {/* 10. MULTI-COLUMN CONTACT & BRAND FOOTER */}
-      <footer className="bg-[#070812] border-t border-slate-800/80 pt-8 pb-5 text-slate-400 text-xs">
-        <div className="w-full px-4 sm:px-8">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
-            {/* Column 1: Brand */}
-            <div className="space-y-3">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 p-1 flex items-center justify-center shadow-lg overflow-hidden flex-shrink-0">
-                  <img src={ezopyLogo} alt={PROJECT_NAME} className="w-full h-full object-contain" />
-                </div>
-                <div>
-                  <span className="text-white font-black text-sm block uppercase tracking-wide">{PROJECT_NAME}</span>
-                  <span className="text-[10px] text-purple-400 font-semibold block">Academic &amp; AI Cloud Hub</span>
-                </div>
-              </div>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                {PROJECT_NAME} provides premium AI and learning tools at the most affordable prices in Bangladesh.
-              </p>
-              <div className="inline-block px-3 py-1.5 rounded-lg bg-purple-950/40 border border-purple-500/30 text-[11px] text-purple-300">
-                ❤️ <span className="font-semibold text-white">Dedicated to Jannat Farhana Popy</span> • Curated by Shah Abdul Mazid
-              </div>
-            </div>
-
-            {/* Column 2: Quick Links */}
-            <div className="space-y-3">
-              <h4 className="text-[11px] font-black uppercase tracking-wider text-white">QUICK LINKS</h4>
-              <ul className="space-y-1.5 text-xs text-slate-400">
-                <li>
-                  <button
-                    onClick={() => {
-                      setActiveView('store')
-                      setActiveCategory('Packages')
-                      window.scrollTo({ top: 450, behavior: 'smooth' })
-                    }}
-                    className="hover:text-white transition cursor-pointer text-left"
-                  >
-                    Packages
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => {
-                      setActiveView('store')
-                      setActiveCategory('Single Tools')
-                      window.scrollTo({ top: 450, behavior: 'smooth' })
-                    }}
-                    className="hover:text-white transition cursor-pointer text-left"
-                  >
-                    Single Tools
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => {
-                      setActiveView('store')
-                      setActiveCategory('Education')
-                      window.scrollTo({ top: 450, behavior: 'smooth' })
-                    }}
-                    className="hover:text-white transition cursor-pointer text-left"
-                  >
-                    B.Sc. CSE Courses
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => {
-                      if (!user) setShowAuthModal(true)
-                      else setActiveView('dashboard')
-                    }}
-                    className="hover:text-white transition cursor-pointer text-left"
-                  >
-                    Login Panel
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => {
-                      setActiveView('memo-generator')
-                      window.scrollTo({ top: 0, behavior: 'smooth' })
-                    }}
-                    className="hover:text-white transition cursor-pointer text-left"
-                  >
-                    NexusPay Bill Memo
-                  </button>
-                </li>
-              </ul>
-            </div>
-
-            {/* Column 3: Legal & Support */}
-            <div className="space-y-3">
-              <h4 className="text-[11px] font-black uppercase tracking-wider text-white">LEGAL &amp; SUPPORT</h4>
-              <ul className="space-y-1.5 text-xs text-slate-400">
-                <li>
-                  <button
-                    onClick={() => setActiveLegalModal('privacy')}
-                    className="hover:text-white transition cursor-pointer text-left"
-                  >
-                    Privacy Policy
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => setActiveLegalModal('refund')}
-                    className="hover:text-white transition cursor-pointer text-left"
-                  >
-                    Refund Policy
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => setActiveLegalModal('terms')}
-                    className="hover:text-white transition cursor-pointer text-left"
-                  >
-                    Terms of Service
-                  </button>
-                </li>
-                <li>
-                  <a
-                    href="mailto:info@ezopymarttech.com"
-                    className="hover:text-white transition inline-block"
-                  >
-                    Contact Support
-                  </a>
-                </li>
-              </ul>
-            </div>
-
-            {/* Column 4: Contact Us */}
-            <div className="space-y-3">
-              <h4 className="text-[11px] font-black uppercase tracking-wider text-white">CONTACT US</h4>
-              <div className="space-y-2 text-xs text-slate-300">
-                <div className="flex items-start gap-2.5">
-                  <Phone className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                  <div className="space-y-0.5">
-                    <a href="tel:01531329222" className="block hover:text-white transition">+8801531329222</a>
-                    <a href="tel:01560024587" className="block hover:text-white transition">+8801560024587</a>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2.5">
-                  <svg className="w-4 h-4 fill-emerald-400 flex-shrink-0" viewBox="0 0 24 24">
-                    <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/>
-                  </svg>
-                  <a
-                    href="https://wa.me/8801531329222"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="hover:text-emerald-400 transition"
-                  >
-                    +8801531329222 (WhatsApp)
-                  </a>
-                </div>
-
-                <div className="flex items-center gap-2.5">
-                  <Mail className="w-4 h-4 text-purple-400 flex-shrink-0" />
-                  <a href="mailto:info@ezopymarttech.com" className="hover:text-white transition">
-                    info@ezopymarttech.com
-                  </a>
-                </div>
-              </div>
-
-              {/* WE ACCEPT: Badges */}
-              <div className="space-y-1 pt-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">WE ACCEPT:</span>
-                <div className="flex flex-wrap gap-1">
-                  <span className="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/20 text-amber-300 font-bold text-[10px]">
-                    SSLCommerz
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-pink-500/10 border border-pink-500/20 text-pink-300 font-bold text-[10px]">
-                    bKash
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-orange-500/10 border border-orange-500/20 text-orange-300 font-bold text-[10px]">
-                    Nagad
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-purple-500/10 border border-purple-500/20 text-purple-300 font-bold text-[10px]">
-                    Rocket
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 font-bold text-[10px]">
-                    NexusPay
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300 font-bold text-[10px]">
-                    Cards
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Bottom Bar - Immediate place, 0-axis most left aligned, no gaps, DBBL removed */}
-          <div className="mt-5 pt-3 border-t border-slate-800/80 text-left">
-            <p className="text-[11px] text-slate-500">
-              © 2026 <span className="text-slate-300 font-semibold">{PROJECT_NAME}</span>. Developed by <span className="text-purple-300 font-medium">Shah Abdul Mazid</span>. All rights reserved.
-            </p>
-          </div>
-        </div>
-      </footer>
-
-      {/* Floating WhatsApp Quick Contact Button (SoftMart IT Style) */}
-      <a
-        href={`https://wa.me/8801531329222?text=${encodeURIComponent(`Hello ${PROJECT_NAME}, I need assistance`)}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="fixed bottom-6 right-6 z-40 w-14 h-14 bg-[#25D366] hover:bg-[#20ba59] text-white rounded-full shadow-2xl flex items-center justify-center transition-all hover:scale-110 active:scale-95 group cursor-pointer"
-        title="Chat with us on WhatsApp (+8801531329222)"
-      >
-        <svg className="w-7 h-7 fill-current" viewBox="0 0 24 24">
-          <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/>
-        </svg>
-        <span className="absolute right-16 bg-slate-900 text-white text-xs px-3 py-1.5 rounded-xl whitespace-nowrap shadow-xl opacity-0 group-hover:opacity-100 transition pointer-events-none border border-slate-700">
-          Chat on WhatsApp (+880 1531-329222)
-        </span>
-      </a>
+      <StoreFooter links={storeLinks} onLegal={setActiveLegalModal} />
+      {!isMobileMenuOpen && <WhatsAppButton />}
 
       {/* LEGAL & SUPPORT MODAL */}
       {activeLegalModal && (
@@ -3261,7 +2577,7 @@ export default function App() {
               {activeLegalModal === 'privacy' && (
                 <>
                   <p>
-                    At <span className="text-white font-bold">{PROJECT_NAME}</span>, we take the confidentiality and privacy of our students and customers seriously.
+                    At <span className="text-white font-bold">{STORE_NAME}</span>, we take the confidentiality and privacy of our students and customers seriously.
                   </p>
                   <p>
                     • We only collect essential information (Name, Email, Mobile number) strictly to provision access tokens, deliver course materials, and send payment confirmations.

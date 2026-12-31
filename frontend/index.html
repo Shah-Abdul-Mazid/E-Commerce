@@ -2,45 +2,26 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <script>
+      // Resolve the preference before loading styles or mounting React.
+      (() => {
+        let mode
+        try { mode = localStorage.getItem('ezopy_theme') } catch {}
+        const dark = mode === 'night' || (mode !== 'light' && window.matchMedia?.('(prefers-color-scheme: dark)').matches)
+        const root = document.documentElement
+        root.classList.toggle('dark', !!dark)
+        root.dataset.theme = dark ? 'dark' : 'light'
+        root.style.colorScheme = root.dataset.theme
+      })()
+    </script>
     <link rel="icon" type="image/png" href="/ezopy.png" />
     <link rel="apple-touch-icon" href="/ezopy.png" />
-    <title>Shopno Drishti Studio</title>
-    <!-- Tailwind CSS with romantic & luxury colors config -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-      tailwind.config = {
-        darkMode: 'class',
-        theme: {
-          extend: {
-            colors: {
-              canvas: '#0d0b18',
-              surface: '#16122b',
-              surfaceLight: '#211b3d',
-              brandRose: '#f43f5e',
-              brandPurple: '#a855f7',
-              brandGold: '#fbbf24',
-              dbblNavy: '#0f2942',
-              dbblRed: '#e51a24',
-              dbblGreen: '#008738',
-              dbblBlue: '#0066b2',
-            },
-            fontFamily: {
-              sans: ['Plus Jakarta Sans', 'system-ui', 'sans-serif'],
-              mono: ['Courier New', 'Courier', 'monospace'],
-            }
-          }
-        }
-      }
-    </script>
+    <title>EZOPY TECH MART</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
-      body {
-        font-family: 'Plus Jakarta Sans', sans-serif;
-        background-color: #0d0b18;
-      }
       @media print {
         body * {
           visibility: hidden;
@@ -58,21 +39,8 @@
         }
       }
     </style>
-    <script>
-      (function() {
-        try {
-          const theme = localStorage.getItem('ezopy_theme') || 'auto';
-          const isDark = theme === 'night' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          if (isDark) {
-            document.documentElement.classList.add('dark');
-          } else {
-            document.documentElement.classList.remove('dark');
-          }
-        } catch (e) {}
-      })();
-    </script>
   </head>
-  <body class="bg-[#f8fafc] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 min-h-[100dvh] selection:bg-emerald-600 selection:text-white antialiased transition-colors duration-200 overflow-x-clip">
+  <body class="min-h-dvh font-sans antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
